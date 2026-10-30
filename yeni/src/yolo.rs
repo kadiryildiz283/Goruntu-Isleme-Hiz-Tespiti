@@ -50,7 +50,7 @@ fn yolo_infer(img: &RgbImage, model_path: &str) -> Result<Vec<Detection>, Box<dy
             let px = (x as f32 / scale) as u32;
             let py = (y as f32 / scale) as u32;
             if px < 640 && py < 640 {
-                let idx = |c: usize| c * 640 * 640 + py * 640 + px;
+                let idx = |c: usize| c * 640 * 640 + (py as usize) * 640 + (px as usize);
                 input[idx(0)] = pixel[0] as f32 / 255.0;
                 input[idx(1)] = pixel[1] as f32 / 255.0;
                 input[idx(2)] = pixel[2] as f32 / 255.0;
@@ -119,16 +119,16 @@ fn postprocess(
     boxes.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     let mut kept: Vec<(f32, f32, f32, f32, f32, usize)> = Vec::new();
 
-    for box in boxes {
+    for candidate in boxes {
         let mut suppress = false;
         for k in &kept {
-            if k.5 == box.5 && iou(&box, k) > iou_threshold {
+            if k.5 == candidate.5 && iou(&candidate, k) > iou_threshold {
                 suppress = true;
                 break;
             }
         }
         if !suppress {
-            kept.push(box);
+            kept.push(candidate);
         }
     }
 
