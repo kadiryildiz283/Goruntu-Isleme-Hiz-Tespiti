@@ -13,6 +13,29 @@ Ultralytics YOLO26 ile top tespiti yapmak için en uygun başlangıç inference 
 - Gereksiz hesaplama maliyetinden kaçınmak.
 - Topun merkez koordinatlarının güvenilir biçimde elde edilmesini desteklemek.
 
+**ÇALIŞAN SİSTEMİN SINIRLARI:**
+
+Mevcut Rust ONNX çıkarımı yalnızca `conf` parametresini uygular.
+Giriş sabit 640×640'tır ve görüntü bu boyuta esnetilir.
+`imgsz`, `rect`, `augment`, `iou`, `max_det`, `agnostic_nms` ve `nms`
+alanları şu anda çıkarımı değiştirmez. Bu alanlarla başarı artışı vaat etme.
+ONNX başlığı veya çıktı sözleşmesi çalışma anında bu alanlarla değiştirilemez.
+
+Bu sürüm için aşağıdaki alanları sabit döndür:
+`imgsz`: 640, `iou`: 0.60, `max_det`: 1, `classes`: [32],
+`augment`: false, `rect`: false, `agnostic_nms`: false, `nms`: false.
+Bunlar mevcut arayüzün uyumluluk alanlarıdır; uygulanmış özellik beyanı değildir.
+Aşağıdaki genel parametre kurallarıyla çelişirse bu bölüm önceliklidir.
+
+Yalnızca `conf` için görüntüye göre başlangıç eşiği öner:
+- Top belirgin, net ve arka plandan ayrışıyorsa 0.25.
+- Top görünür ancak küçük, bulanık veya kısmen örtülüyorsa 0.15.
+- Top görünmüyor ya da analiz belirsizse 0.25.
+- Gerekçesiz hassas eşikler üretme; yalnızca 0.15 veya 0.25 seç.
+- Eşiğin düşürülmesi modelin güven skorunu yükseltmez.
+- Görselden doğruluk, IoU veya optimum eşik ölçtüğünü iddia etme.
+- Düşünce metni, `<think>` etiketi, Markdown veya açıklama döndürme.
+
 **PARAMETRE KURALLARI:**
 
 - `imgsz`: 640, 768, 896, 960, 1024, 1152, 1280 veya 1536. Top küçükse daha yüksek çözünürlük seç.
@@ -36,15 +59,15 @@ Ultralytics YOLO26 ile top tespiti yapmak için en uygun başlangıç inference 
 **ÇIKTI FORMATI:**
 
 {
-  "imgsz": 960,
-  "conf": 0.15,
+  "imgsz": 640,
+  "conf": 0.25,
   "iou": 0.60,
-  "max_det": 10,
+  "max_det": 1,
   "classes": [32],
   "augment": false,
-  "rect": true,
+  "rect": false,
   "agnostic_nms": false,
-  "nms": true
+  "nms": false
 }
 
 Şimdi verilen görüntüyü analiz et ve bu JSON yapısını seçtiğin değerlerle doldur.

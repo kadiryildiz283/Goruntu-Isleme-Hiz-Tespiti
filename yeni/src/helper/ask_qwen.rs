@@ -47,8 +47,16 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
         payload["images"] = json!([b64]);
     }
 
-    let res: Value = reqwest::blocking::Client::new().post(url).json(&payload).send()?.json()?;
-    Ok(res["response"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(res))
+    let res: Value = reqwest::blocking::Client::new()
+        .post(url).json(&payload).send()?.error_for_status()?.json()?;
+    if let Some(error) = res.get("error") {
+        return Err(format!("Qwen hatası: {error}").into());
+    }
+    let response = res.get("response").and_then(Value::as_str)
+        .ok_or("Qwen yanıtında response metni eksik")?;
+    let content = response.rsplit_once("</think>").map_or(response, |(_, tail)| tail).trim();
+    Ok(serde_json::from_str(content)
+        .map_err(|e| format!("Qwen geçerli JSON döndürmedi: {e}"))?)
 }
 
 // JSON girdisindeki prompt ve görsel parametreleriyle ask_qwen fonksiyonunu çağırır
