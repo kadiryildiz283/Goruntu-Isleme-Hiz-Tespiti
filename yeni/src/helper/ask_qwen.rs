@@ -1,7 +1,11 @@
+// Girdi: prompt (&str), image (&str veya base64), config.json
+// Çıktı: Result<Value, Box<dyn std::error::Error>> (Qwen analiz JSON yanıtı)
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}};
 
+// Verilen göreceli dosya yolunu çalışma ve paket dizinlerine göre çözümler
 pub fn resolve_path(rel: &str) -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut paths = vec![
@@ -21,6 +25,7 @@ pub fn resolve_path(rel: &str) -> PathBuf {
     paths.into_iter().find(|p| p.exists()).unwrap_or_else(|| manifest.join(rel))
 }
 
+// Qwen modeline prompt ve görseli ileterek modelin yanıtını JSON olarak döner
 pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let cfg_file = resolve_path("config.json");
     let cfg: Value = serde_json::from_str(&fs::read_to_string(&cfg_file).map_err(|e| format!("config.json okunamadı ({:?}): {}", cfg_file, e))?)?;
@@ -46,6 +51,7 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
     Ok(res["response"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(res))
 }
 
+// JSON girdisindeki prompt ve görsel parametreleriyle ask_qwen fonksiyonunu çağırır
 #[allow(dead_code)]
 pub fn ask_qwen_json(input: &Value) -> Result<Value, Box<dyn std::error::Error>> {
     ask_qwen(input["prompt"].as_str().unwrap_or(""), input["image"].as_str().unwrap_or(""))

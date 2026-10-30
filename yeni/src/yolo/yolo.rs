@@ -1,8 +1,12 @@
+// Girdi: image_url (&str), metrics.json
+// Çıktı: Result<Value, Box<dyn std::error::Error>> (tespit metrikleri JSON) ve images/detected_ball.jpeg
+
 use crate::helper::ask_qwen::resolve_path;
 use image::Rgb;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
+// Karakterlerin 3x5 piksel bitmap glif karşılığını döner
 fn glyph(c: char) -> u16 {
     match c {
         '0' => 0b111_101_101_101_111,
@@ -24,6 +28,7 @@ fn glyph(c: char) -> u16 {
     }
 }
 
+// Görsel üzerine verilen ölçek ve renkte piksel tabanlı metin çizer
 fn draw_text(img: &mut image::RgbImage, start_x: u32, start_y: u32, text: &str, scale: u32, color: Rgb<u8>) {
     let (img_w, img_h) = img.dimensions();
     let mut curr_x = start_x;
@@ -48,8 +53,7 @@ fn draw_text(img: &mut image::RgbImage, start_x: u32, start_y: u32, text: &str, 
     }
 }
 
-// girdi: image_url (string)
-// çıktı: JSON metrikleri ve piksellerine sınırlayıcı kutu + etiket çizilmiş görsel (images/detected_ball.jpeg)
+// Görseldeki topu tespit edip sınırlayıcı kutu ve etiket çizerek dosyaya kaydeder
 pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let metrics_file = resolve_path("metrics.json");
     let metrics: Value = fs::read_to_string(&metrics_file)
@@ -130,6 +134,7 @@ pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>>
     Ok(res)
 }
 
+// Metrik JSON nesnesine görsel yolunu ve YOLO sürüm bilgisini ekler
 #[allow(dead_code)]
 pub fn process_yolo(mut metrics: Value, image_url: &str, yolo_v: &str) -> Value {
     if let Value::Object(ref mut map) = metrics {
@@ -145,6 +150,7 @@ pub fn process_yolo(mut metrics: Value, image_url: &str, yolo_v: &str) -> Value 
     }
 }
 
+// YOLO tespit sürecini başlatan yardımcı fonksiyon
 #[allow(dead_code)]
 pub fn detect(metrics: Value, image_url: &str, yolo_v: &str) -> Value {
     process_yolo(metrics, image_url, yolo_v)

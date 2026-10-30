@@ -131,3 +131,14 @@
        - `chore:` Yapılandırma, CI/CD, paket bağımlılıkları ve repo altyapısı
 6.2. BİÇİMLENDİRME İLE DAVRANIŞ DEĞİŞİKLİĞİ AYRI COMMİT OLMALIDIR:
      Refactoring/özellik commit'i ile linter/format düzeltmesi ASLA aynı commit'e karıştırılamaz.
+
+---
+
+## 7. KAYNAK KOD VE YORUM STANDARTLARI
+
+7.1. GİRDİ VE ÇIKTI BELİRTİMİ:
+     Her dosyanın en üstünde yorum satırı (comment) içinde girdi ve çıktı örneği açıkça belirtilmelidir.
+
+7.2. TÜRKÇE TANIM YORUMLARI:
+     Kod içerisindeki her fonksiyon (`fn`), yapı/sınıf (`struct`/`class`), `enum` gibi tüm tanımların
+     üzerinde amacını açıklayan Türkçe bir yorum satırı (`//`) bulunmalıdır.
