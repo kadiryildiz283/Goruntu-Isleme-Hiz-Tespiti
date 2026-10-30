@@ -77,7 +77,7 @@ fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage) -> Result<(f64, [u3
 
     let tensor = Tensor::from(tract_ndarray::Array4::from_shape_vec((1, 3, 640, 640), input_data)?);
     let result = model.run(tvec!(tensor.into()))?;
-    let output = result[0].to_array_view::<f32>()?;
+    let output = result[0].to_plain_array_view::<f32>()?;
     let shape = output.shape();
 
     let mut best_conf = 0.0f32;
@@ -223,7 +223,9 @@ pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>>
         map.insert("confidence".into(), json!(conf));
         map.insert("bbox".into(), json!([x, y, w, h]));
         map.insert("model".into(), json!("yolo26s.onnx"));
-        let _ = fs::write(&metrics_file, serde_json::to_string_pretty(&metrics));
+        if let Ok(json_str) = serde_json::to_string_pretty(&metrics) {
+            let _ = fs::write(&metrics_file, json_str);
+        }
     }
 
     if let Value::Object(ref mut map) = res {
