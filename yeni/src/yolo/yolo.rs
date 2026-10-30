@@ -55,8 +55,11 @@ fn draw_text(img: &mut image::RgbImage, start_x: u32, start_y: u32, text: &str, 
 }
 
 // yolo26s.onnx modelini çalıştırarak en yüksek skorlu top tespitini ve koordinatlarını döner
-fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage) -> Result<(f64, [u32; 4]), Box<dyn std::error::Error>> {
+fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage, threshold: f32) -> Result<(f64, [u32; 4]), Box<dyn std::error::Error>> {
     let (img_w, img_h) = img.dimensions();
+    if img_w == 0 || img_h == 0 || !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) {
+        return Err("Görüntü boyutları veya güven eşiği geçersiz".into());
+    }
     let resized = image::imageops::resize(img, 640, 640, image::imageops::FilterType::Triangle);
 
     let model = tract_onnx::onnx()
@@ -83,45 +86,56 @@ fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage) -> Result<(f64, [u3
     let mut best_conf = 0.0f32;
     let mut best_bbox = [0u32; 4];
 
-    if shape.len() == 3 {
-        let (dim1, dim2) = (shape[1], shape[2]);
-        let is_channels_first = dim1 < dim2;
-        let num_anchors = if is_channels_first { dim2 } else { dim1 };
-        let num_channels = if is_channels_first { dim1 } else { dim2 };
+    // Desteklenen sözleşmeler: COCO ham çıktı veya uçtan uca xyxy/skor/sınıf çıktısı.
+    let (channels_first, end_to_end, count) = match shape {
+        [1, n, 6] => (false, true, *n),
+        [1, 84, n] => (true, false, *n),
+        [1, n, 84] => (false, false, *n),
+        _ => return Err(format!(
+            "Desteklenmeyen ONNX çıktı şekli: {shape:?}; [1,N,6], [1,84,N] veya [1,N,84] bekleniyor"
+        ).into()),
+    };
 
-        for i in 0..num_anchors {
-            let get_val = |ch: usize| -> f32 {
-                if is_channels_first { output[[0, ch, i]] } else { output[[0, i, ch]] }
-            };
-
-            let score = if num_channels > 36 && get_val(36) > 0.15 {
-                get_val(36)
-            } else if num_channels == 5 {
-                get_val(4)
-            } else {
-                (4..num_channels).map(get_val).fold(0.0f32, f32::max)
-            };
-
-            if score > best_conf && score > 0.15 {
-                best_conf = score;
-                let cx = get_val(0);
-                let cy = get_val(1);
-                let w = get_val(2);
-                let h = get_val(3);
-
-                let x1 = ((cx - w / 2.0) / 640.0 * (img_w as f32)).max(0.0) as u32;
-                let y1 = ((cy - h / 2.0) / 640.0 * (img_h as f32)).max(0.0) as u32;
-                let bw = (w / 640.0 * (img_w as f32)) as u32;
-                let bh = (h / 640.0 * (img_h as f32)) as u32;
-
-                best_bbox = [
-                    x1.min(img_w - 1),
-                    y1.min(img_h - 1),
-                    bw.min(img_w.saturating_sub(x1)).max(1),
-                    bh.min(img_h.saturating_sub(y1)).max(1),
-                ];
+    for i in 0..count {
+        let get_val = |ch: usize| -> f32 {
+            if channels_first { output[[0, ch, i]] } else { output[[0, i, ch]] }
+        };
+        let score = if end_to_end {
+            if get_val(5) != 32.0 {
+                continue;
             }
+            get_val(4)
+        } else {
+            // COCO: dört kutu kanalından sonra sports ball sınıfı 32 gelir.
+            get_val(36)
+        };
+        if !score.is_finite() || score < threshold || score > 1.0 || score <= best_conf {
+            continue;
         }
+
+        let [a, b, c, d] = [get_val(0), get_val(1), get_val(2), get_val(3)];
+        if ![a, b, c, d].iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        let [left, top, right, bottom] = if end_to_end {
+            [a, b, c, d]
+        } else {
+            [a - c / 2.0, b - d / 2.0, a + c / 2.0, b + d / 2.0]
+        };
+        if right <= left || bottom <= top {
+            continue;
+        }
+
+        // Ön işlemedeki 640×640 ölçeğini geri al; iki köşeyi ayrı ayrı sınırla.
+        let x1 = (left / 640.0 * img_w as f32).clamp(0.0, img_w as f32).floor() as u32;
+        let y1 = (top / 640.0 * img_h as f32).clamp(0.0, img_h as f32).floor() as u32;
+        let x2 = (right / 640.0 * img_w as f32).clamp(0.0, img_w as f32).ceil() as u32;
+        let y2 = (bottom / 640.0 * img_h as f32).clamp(0.0, img_h as f32).ceil() as u32;
+        if x2 <= x1 || y2 <= y1 {
+            continue;
+        }
+        best_conf = score;
+        best_bbox = [x1, y1, x2 - x1, y2 - y1];
     }
 
     if best_conf > 0.0 {
@@ -131,22 +145,6 @@ fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage) -> Result<(f64, [u3
     }
 }
 
-// ONNX tespiti yapılamadığında metrics.json veya varsayılan koordinatları döner
-fn read_fallback_box(metrics: &Value, img_w: u32, img_h: u32) -> (f64, [u32; 4]) {
-    let conf = metrics.get("confidence").or_else(|| metrics.get("conf")).and_then(|v| v.as_f64()).unwrap_or(0.85);
-    let box_coords = if let Some(b) = metrics.get("bbox").or_else(|| metrics.get("box")).and_then(|v| v.as_array()) {
-        let bx = b.get(0).and_then(|v| v.as_u64()).unwrap_or((img_w / 4) as u64) as u32;
-        let by = b.get(1).and_then(|v| v.as_u64()).unwrap_or((img_h / 4) as u64) as u32;
-        let bw = b.get(2).and_then(|v| v.as_u64()).unwrap_or((img_w / 2) as u64) as u32;
-        let bh = b.get(3).and_then(|v| v.as_u64()).unwrap_or((img_h / 2) as u64) as u32;
-        [bx.min(img_w - 1), by.min(img_h - 1), bw.min(img_w - bx), bh.min(img_h - by)]
-    } else {
-        let bw = (img_w / 3).max(40);
-        let bh = (img_h / 3).max(40);
-        [(img_w.saturating_sub(bw)) / 2, (img_h.saturating_sub(bh)) / 2, bw, bh]
-    };
-    (conf, box_coords)
-}
 
 // Görseldeki topu yolo26s.onnx ile tespit edip sınırlayıcı kutu ve etiket çizerek dosyaya kaydeder
 pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>> {
@@ -176,30 +174,25 @@ pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>>
     let (img_w, img_h) = img.dimensions();
 
     let model_path = resolve_path("yolo26s.onnx");
-    let (conf, [x, y, w, h]) = if model_path.exists() {
-        match infer_yolo_onnx(&model_path, &img) {
-            Ok(detected) => detected,
-            Err(e) => {
-                eprintln!("ONNX çıkarım hatası ({:?}): {}, metriklerden okunuyor", model_path, e);
-                read_fallback_box(&metrics, img_w, img_h)
-            }
-        }
-    } else {
-        eprintln!("yolo26s.onnx bulunamadı ({:?}), metriklerden okunuyor", model_path);
-        read_fallback_box(&metrics, img_w, img_h)
-    };
+    let threshold = metrics.get("conf").and_then(Value::as_f64)
+        .ok_or("metrics.json içinde sayısal conf alanı gerekli")?;
+    if !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) {
+        return Err("conf değeri 0 ile 1 arasında olmalı".into());
+    }
+    let (conf, [x, y, w, h]) = infer_yolo_onnx(&model_path, &img, threshold as f32)?;
 
     let color = if conf >= 0.5 { Rgb([0, 255, 0]) } else { Rgb([255, 0, 0]) };
 
     let thickness = 3u32;
-    for t in 0..thickness {
-        for px in x..=(x + w).min(img_w - 1) {
-            if y + t < img_h { img.put_pixel(px, y + t, color); }
-            if y + h >= t && y + h - t < img_h { img.put_pixel(px, y + h - t, color); }
+    let (right, bottom) = (x + w - 1, y + h - 1);
+    for t in 0..thickness.min(w).min(h) {
+        for px in x..=right {
+            img.put_pixel(px, y + t, color);
+            img.put_pixel(px, bottom - t, color);
         }
-        for py in y..=(y + h).min(img_h - 1) {
-            if x + t < img_w { img.put_pixel(x + t, py, color); }
-            if x + w >= t && x + w - t < img_w { img.put_pixel(x + w - t, py, color); }
+        for py in y..=bottom {
+            img.put_pixel(x + t, py, color);
+            img.put_pixel(right - t, py, color);
         }
     }
 
