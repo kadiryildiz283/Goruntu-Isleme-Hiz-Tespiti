@@ -3,5 +3,7 @@
 * Enforce strict concurrency safety patterns while optimizing implementations for maximum performance.
 * Because the product is running in production, verify that the entire system and user interface function flawlessly before publishing or deploying any change. Validate all affected functionality, integrations, workflows, and UI components, and ensure there are no regressions before release.
 * Kesinlikle ve kesinlikle her dosyanın girdisi ve çıktısı bellidir. Dizin yapısı projeyi kurumsal ve genişletilebilir bir yapıya uygun şekilde tasarlanmıştır. Concurrancy ve eş zamanlılık, performans esastır. Örnek = sql.rs dosyasında birden çok fonksiyon vardır ancan bir main structu ve çıktısı vardır sql bağlantısı için config.json argümanını alır ve output olarak tabloları döner. bu durumda //config.json // return json formatında sql tabloları. Her dosyanın return'u bellidir. Asıl iş ve iş akışı tek bir main dosyasında yapılır.
+* Her dosyanın en üstünde yorum satırı (comment) içinde girdi ve çıktı örneği açıkça belirtilmelidir.
+* Kod içerisindeki her fonksiyon (fn), yapı/sınıf (struct/class), enum gibi tüm tanımların üzerinde amacını açıklayan Türkçe bir yorum satırı (`//`) bulunmalıdır.
 
 
