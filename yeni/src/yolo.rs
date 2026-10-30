@@ -1,5 +1,11 @@
 use image::{Rgb, RgbImage};
 
+const INPUT_SIZE: usize = 960;
+const CONF_THRESHOLD: f32 = 0.15;
+const IOU_THRESHOLD: f32 = 0.45;
+const NUM_CLASSES: usize = 80;
+const TARGET_CLASS: usize = 32; // classes=32
+
 /// YOLO tespiti sonucu
 #[derive(Debug, Clone)]
 pub struct Detection {
@@ -35,22 +41,28 @@ fn yolo_infer(img: &RgbImage, model_path: &str) -> Result<Vec<Detection>, Box<dy
     let session = ort::Session::builder()?
         .commit_from_file(model_path)?;
 
-    let (w, h) = (img.width() as f32, img.height() as f32);
-    let input_size = 640f32;
-    let scale = (input_size / w.max(h)).min(1.0);
-    let new_w = (w * scale) as u32;
-    let new_h = (h * scale) as u32;
+    let (orig_w, orig_h) = (img.width(), img.height());
+    let input_size_f = INPUT_SIZE as f32;
 
-    // Girdi tensori hazırla: [1, 3, 640, 640] normalize
-    let mut input = vec![0.0f32; 1 * 3 * 640 * 640];
+    // Letterbox: ölçekle + kare padding ekle (ultralytics yöntemi)
+    let scale = (input_size_f / orig_w.max(orig_h) as f32).min(1.0);
+    let new_w = (orig_w as f32 * scale).round() as u32;
+    let new_h = (orig_h as f32 * scale).round() as u32;
+
     let resized = image::imageops::resize(img, new_w, new_h, image::imageops::FilterType::Lanczos3);
+
+    let pad_x = (INPUT_SIZE as u32 - new_w) / 2;
+    let pad_y = (INPUT_SIZE as u32 - new_h) / 2;
+
+    // Girdi tensori hazırla: [1, 3, 960, 960] padding rengi = 114 (ultralytics varsayılanı)
+    let mut input = vec![114.0f32 / 255.0; 1 * 3 * INPUT_SIZE * INPUT_SIZE];
 
     for (y, row) in resized.enumerate_rows() {
         for (x, pixel) in row.enumerate() {
-            let px = (x as f32 / scale) as u32;
-            let py = (y as f32 / scale) as u32;
-            if px < 640 && py < 640 {
-                let idx = |c: usize| c * 640 * 640 + (py as usize) * 640 + (px as usize);
+            let lx = x + pad_x as usize;
+            let ly = y + pad_y as usize;
+            if lx < INPUT_SIZE && ly < INPUT_SIZE {
+                let idx = |c: usize| c * INPUT_SIZE * INPUT_SIZE + ly * INPUT_SIZE + lx;
                 input[idx(0)] = pixel[0] as f32 / 255.0;
                 input[idx(1)] = pixel[1] as f32 / 255.0;
                 input[idx(2)] = pixel[2] as f32 / 255.0;
@@ -58,12 +70,12 @@ fn yolo_infer(img: &RgbImage, model_path: &str) -> Result<Vec<Detection>, Box<dy
         }
     }
 
-    let input_tensor = ort::Tensor::from_array([1, 3, 640, 640], input)?;
+    let input_tensor = ort::Tensor::from_array([1, 3, INPUT_SIZE, INPUT_SIZE], input)?;
     let outputs = session.run(ort::inputs![input_tensor])?;
 
     // Çıktıyı parse et ve NMS uygula
     let raw = outputs[0].try_extract_raw::<f32>()?;
-    let detections = postprocess(raw, scale, new_w, new_h, w, h);
+    let detections = postprocess(raw, scale, pad_x as f32, pad_y as f32, orig_w as f32, orig_h as f32);
 
     Ok(detections)
 }
@@ -72,57 +84,55 @@ fn yolo_infer(img: &RgbImage, model_path: &str) -> Result<Vec<Detection>, Box<dy
 fn postprocess(
     raw: &[f32],
     scale: f32,
-    new_w: u32,
-    new_h: u32,
+    pad_x: f32,
+    pad_y: f32,
     orig_w: f32,
     orig_h: f32,
 ) -> Vec<Detection> {
-    let conf_threshold = 0.40f32;
-    let iou_threshold = 0.45f32;
-    let num_classes = 80; // COCO sınıfları
+    let channels = 4 + NUM_CLASSES;
+    let num_predictions = raw.len() / channels;
 
     let mut boxes: Vec<(f32, f32, f32, f32, f32, usize)> = Vec::new();
 
-    for i in 0..raw.len() / (5 + num_classes) {
-        let base = i * (5 + num_classes);
-        let cx = raw[base];
-        let cy = raw[base + 1];
-        let bw = raw[base + 2];
-        let bh = raw[base + 3];
-        let obj_conf = raw[base + 4];
+    for i in 0..num_predictions {
+        // YOLOv8 formatı: [1, 4+nc, N] → channel-major indeksleme
+        let cx = raw[0 * num_predictions + i];
+        let cy = raw[1 * num_predictions + i];
+        let bw = raw[2 * num_predictions + i];
+        let bh = raw[3 * num_predictions + i];
 
+        // Objectness yok; doğrudan sınıf skorları
         let mut best_class = 0usize;
         let mut best_score = 0.0f32;
-        for c in 0..num_classes {
-            let score = raw[base + 5 + c] * obj_conf;
+        for c in 0..NUM_CLASSES {
+            let score = raw[(4 + c) * num_predictions + i];
             if score > best_score {
                 best_score = score;
                 best_class = c;
             }
         }
 
-        if best_score < conf_threshold {
+        if best_score < CONF_THRESHOLD || best_class != TARGET_CLASS {
             continue;
         }
 
-        // Orta nokta + boyut -> köşe koordinatlarına çevir
-        let x1 = ((cx - bw / 2.0) / scale) as u32;
-        let y1 = ((cy - bh / 2.0) / scale) as u32;
-        let x2 = ((cx + bw / 2.0) / scale) as u32;
-        let y2 = ((cy + bh / 2.0) / scale) as u32;
+        // Letterbox koordinatlarından orijinal koordinatlara çevir
+        let x1 = ((cx - bw / 2.0 - pad_x) / scale).clamp(0.0, orig_w);
+        let y1 = ((cy - bh / 2.0 - pad_y) / scale).clamp(0.0, orig_h);
+        let x2 = ((cx + bw / 2.0 - pad_x) / scale).clamp(0.0, orig_w);
+        let y2 = ((cy + bh / 2.0 - pad_y) / scale).clamp(0.0, orig_h);
 
-        boxes.push((x1 as f32, y1 as f32, x2 as f32, y2 as f32, best_score, best_class));
+        boxes.push((x1, y1, x2, y2, best_score, best_class));
     }
 
     // NMS
-    let mut boxes = boxes;
     boxes.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     let mut kept: Vec<(f32, f32, f32, f32, f32, usize)> = Vec::new();
 
     for candidate in boxes {
         let mut suppress = false;
         for k in &kept {
-            if k.5 == candidate.5 && iou(&candidate, k) > iou_threshold {
+            if k.5 == candidate.5 && iou(&candidate, k) > IOU_THRESHOLD {
                 suppress = true;
                 break;
             }
@@ -132,7 +142,6 @@ fn postprocess(
         }
     }
 
-    // Orijinal koordinatlara çevir ve sınırla
     let class_names = coco_class_names();
     kept
         .into_iter()
@@ -141,8 +150,8 @@ fn postprocess(
             confidence: conf,
             x1: x1 as u32,
             y1: y1 as u32,
-            x2: x2.min(orig_w) as u32,
-            y2: y2.min(orig_h) as u32,
+            x2: x2 as u32,
+            y2: y2 as u32,
         })
         .collect()
 }
