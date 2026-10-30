@@ -1,3 +1,4 @@
+//AI! dizindeki metrics.json'dan metrikleri alarak yolo v16 ile içine aldığı image_url'deki topu tespit edip tekrar images/ altına kaydeden fonksiyonu yaz mainde kullan
 use serde_json::{json, Value};
 
 #[allow(dead_code)]
