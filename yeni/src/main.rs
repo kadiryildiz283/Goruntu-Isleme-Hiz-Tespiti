@@ -9,7 +9,7 @@ mod yolo {
 use std::{fs, path::Path};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let img = ["imagres/referans.jpeg", "images/referans.jpeg"]
+    let img = ["images/referans.jpeg", "images/referans.jpeg"]
         .into_iter()
         .find(|p| Path::new(p).exists())
         .unwrap_or("imagres/referans.jpeg");
