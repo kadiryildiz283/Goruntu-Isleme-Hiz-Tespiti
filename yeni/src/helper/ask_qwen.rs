@@ -18,8 +18,11 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
     });
 
     if !image.is_empty() {
-        let img_path = [image, &format!("yeni/{image}")].into_iter().find(|p| Path::new(p).exists()).map(|s| s.as_str()).unwrap_or(image);
-        let b64 = fs::read(img_path).map(|b| STANDARD.encode(b)).unwrap_or_else(|_| image.to_string());
+        let alt = format!("yeni/{image}");
+        let b64 = fs::read(image)
+            .or_else(|_| fs::read(&alt))
+            .map(|b| STANDARD.encode(b))
+            .unwrap_or_else(|_| image.to_string());
         payload["images"] = json!([b64]);
     }
 
