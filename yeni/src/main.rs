@@ -25,6 +25,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("metrics.json başarıyla doğrulandı:\n{saved}");
 
     let yolo_res = yolo::yolo::detect_ball(img_str)?;
-    println!("YOLO v16 tespit ve kayıt sonucu:\n{yolo_res:#}");
+    println!("YOLO yolo26s.onnx tespit ve kayıt sonucu:\n{yolo_res:#}");
     Ok(())
 }

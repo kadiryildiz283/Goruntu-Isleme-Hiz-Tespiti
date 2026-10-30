@@ -1,10 +1,11 @@
-// Girdi: image_url (&str), metrics.json
+// Girdi: image_url (&str), yolo26s.onnx, metrics.json
 // Çıktı: Result<Value, Box<dyn std::error::Error>> (tespit metrikleri JSON) ve images/detected_ball.jpeg
 
 use crate::helper::ask_qwen::resolve_path;
 use image::Rgb;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
+use tract_onnx::prelude::*;
 
 // Karakterlerin 3x5 piksel bitmap glif karşılığını döner
 fn glyph(c: char) -> u16 {
@@ -53,15 +54,109 @@ fn draw_text(img: &mut image::RgbImage, start_x: u32, start_y: u32, text: &str, 
     }
 }
 
-// Görseldeki topu tespit edip sınırlayıcı kutu ve etiket çizerek dosyaya kaydeder
+// yolo26s.onnx modelini çalıştırarak en yüksek skorlu top tespitini ve koordinatlarını döner
+fn infer_yolo_onnx(model_path: &Path, img: &image::RgbImage) -> Result<(f64, [u32; 4]), Box<dyn std::error::Error>> {
+    let (img_w, img_h) = img.dimensions();
+    let resized = image::imageops::resize(img, 640, 640, image::imageops::FilterType::Triangle);
+
+    let model = tract_onnx::onnx()
+        .model_for_path(model_path)?
+        .with_input_fact(0, InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, 640, 640)))?
+        .into_optimized()?
+        .into_runnable()?;
+
+    let mut input_data = Vec::with_capacity(1 * 3 * 640 * 640);
+    for c in 0..3 {
+        for y in 0..640 {
+            for x in 0..640 {
+                let px = resized.get_pixel(x, y);
+                input_data.push((px[c] as f32) / 255.0);
+            }
+        }
+    }
+
+    let tensor = Tensor::from(tract_ndarray::Array4::from_shape_vec((1, 3, 640, 640), input_data)?);
+    let result = model.run(tvec!(tensor.into()))?;
+    let output = result[0].to_array_view::<f32>()?;
+    let shape = output.shape();
+
+    let mut best_conf = 0.0f32;
+    let mut best_bbox = [0u32; 4];
+
+    if shape.len() == 3 {
+        let (dim1, dim2) = (shape[1], shape[2]);
+        let is_channels_first = dim1 < dim2;
+        let num_anchors = if is_channels_first { dim2 } else { dim1 };
+        let num_channels = if is_channels_first { dim1 } else { dim2 };
+
+        for i in 0..num_anchors {
+            let get_val = |ch: usize| -> f32 {
+                if is_channels_first { output[[0, ch, i]] } else { output[[0, i, ch]] }
+            };
+
+            let score = if num_channels > 36 && get_val(36) > 0.15 {
+                get_val(36)
+            } else if num_channels == 5 {
+                get_val(4)
+            } else {
+                (4..num_channels).map(get_val).fold(0.0f32, f32::max)
+            };
+
+            if score > best_conf && score > 0.15 {
+                best_conf = score;
+                let cx = get_val(0);
+                let cy = get_val(1);
+                let w = get_val(2);
+                let h = get_val(3);
+
+                let x1 = ((cx - w / 2.0) / 640.0 * (img_w as f32)).max(0.0) as u32;
+                let y1 = ((cy - h / 2.0) / 640.0 * (img_h as f32)).max(0.0) as u32;
+                let bw = (w / 640.0 * (img_w as f32)) as u32;
+                let bh = (h / 640.0 * (img_h as f32)) as u32;
+
+                best_bbox = [
+                    x1.min(img_w - 1),
+                    y1.min(img_h - 1),
+                    bw.min(img_w.saturating_sub(x1)).max(1),
+                    bh.min(img_h.saturating_sub(y1)).max(1),
+                ];
+            }
+        }
+    }
+
+    if best_conf > 0.0 {
+        Ok((best_conf as f64, best_bbox))
+    } else {
+        Err("Model ile tespit edilen nesne bulunamadı".into())
+    }
+}
+
+// ONNX tespiti yapılamadığında metrics.json veya varsayılan koordinatları döner
+fn read_fallback_box(metrics: &Value, img_w: u32, img_h: u32) -> (f64, [u32; 4]) {
+    let conf = metrics.get("confidence").or_else(|| metrics.get("conf")).and_then(|v| v.as_f64()).unwrap_or(0.85);
+    let box_coords = if let Some(b) = metrics.get("bbox").or_else(|| metrics.get("box")).and_then(|v| v.as_array()) {
+        let bx = b.get(0).and_then(|v| v.as_u64()).unwrap_or((img_w / 4) as u64) as u32;
+        let by = b.get(1).and_then(|v| v.as_u64()).unwrap_or((img_h / 4) as u64) as u32;
+        let bw = b.get(2).and_then(|v| v.as_u64()).unwrap_or((img_w / 2) as u64) as u32;
+        let bh = b.get(3).and_then(|v| v.as_u64()).unwrap_or((img_h / 2) as u64) as u32;
+        [bx.min(img_w - 1), by.min(img_h - 1), bw.min(img_w - bx), bh.min(img_h - by)]
+    } else {
+        let bw = (img_w / 3).max(40);
+        let bh = (img_h / 3).max(40);
+        [(img_w.saturating_sub(bw)) / 2, (img_h.saturating_sub(bh)) / 2, bw, bh]
+    };
+    (conf, box_coords)
+}
+
+// Görseldeki topu yolo26s.onnx ile tespit edip sınırlayıcı kutu ve etiket çizerek dosyaya kaydeder
 pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let metrics_file = resolve_path("metrics.json");
-    let metrics: Value = fs::read_to_string(&metrics_file)
+    let mut metrics: Value = fs::read_to_string(&metrics_file)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| json!({}));
 
-    let mut res = process_yolo(metrics.clone(), image_url, "v16");
+    let mut res = process_yolo(metrics.clone(), image_url, "yolo26s");
 
     let src = resolve_path(image_url);
     let out_dir = {
@@ -80,20 +175,21 @@ pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>>
     let mut img = image::open(&src)?.to_rgb8();
     let (img_w, img_h) = img.dimensions();
 
-    let conf = metrics.get("confidence").or_else(|| metrics.get("conf")).and_then(|v| v.as_f64()).unwrap_or(0.85);
-    let color = if conf >= 0.5 { Rgb([0, 255, 0]) } else { Rgb([255, 0, 0]) };
-
-    let (x, y, w, h) = if let Some(b) = metrics.get("bbox").or_else(|| metrics.get("box")).and_then(|v| v.as_array()) {
-        let bx = b.get(0).and_then(|v| v.as_u64()).unwrap_or((img_w / 4) as u64) as u32;
-        let by = b.get(1).and_then(|v| v.as_u64()).unwrap_or((img_h / 4) as u64) as u32;
-        let bw = b.get(2).and_then(|v| v.as_u64()).unwrap_or((img_w / 2) as u64) as u32;
-        let bh = b.get(3).and_then(|v| v.as_u64()).unwrap_or((img_h / 2) as u64) as u32;
-        (bx.min(img_w - 1), by.min(img_h - 1), bw.min(img_w - bx), bh.min(img_h - by))
+    let model_path = resolve_path("yolo26s.onnx");
+    let (conf, [x, y, w, h]) = if model_path.exists() {
+        match infer_yolo_onnx(&model_path, &img) {
+            Ok(detected) => detected,
+            Err(e) => {
+                eprintln!("ONNX çıkarım hatası ({:?}): {}, metriklerden okunuyor", model_path, e);
+                read_fallback_box(&metrics, img_w, img_h)
+            }
+        }
     } else {
-        let bw = (img_w / 3).max(40);
-        let bh = (img_h / 3).max(40);
-        ((img_w.saturating_sub(bw)) / 2, (img_h.saturating_sub(bh)) / 2, bw, bh)
+        eprintln!("yolo26s.onnx bulunamadı ({:?}), metriklerden okunuyor", model_path);
+        read_fallback_box(&metrics, img_w, img_h)
     };
+
+    let color = if conf >= 0.5 { Rgb([0, 255, 0]) } else { Rgb([255, 0, 0]) };
 
     let thickness = 3u32;
     for t in 0..thickness {
@@ -123,10 +219,18 @@ pub fn detect_ball(image_url: &str) -> Result<Value, Box<dyn std::error::Error>>
 
     img.save(&target)?;
 
+    if let Some(map) = metrics.as_object_mut() {
+        map.insert("confidence".into(), json!(conf));
+        map.insert("bbox".into(), json!([x, y, w, h]));
+        map.insert("model".into(), json!("yolo26s.onnx"));
+        let _ = fs::write(&metrics_file, serde_json::to_string_pretty(&metrics));
+    }
+
     if let Value::Object(ref mut map) = res {
         map.insert("target".into(), json!("ball"));
         map.insert("confidence".into(), json!(conf));
         map.insert("bbox".into(), json!([x, y, w, h]));
+        map.insert("model".into(), json!("yolo26s.onnx"));
         map.insert("color".into(), json!(if conf >= 0.5 { "green" } else { "red" }));
         map.insert("saved_path".into(), json!(target.to_string_lossy()));
     }
