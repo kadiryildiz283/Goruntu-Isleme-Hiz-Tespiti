@@ -1,10 +1,29 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{fs, path::{Path, PathBuf}};
+
+pub fn resolve_path(rel: &str) -> PathBuf {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut paths = vec![
+        PathBuf::from(rel),
+        manifest.join(rel),
+        manifest.join("src").join(rel),
+        manifest.join("src/yolo").join(rel),
+        manifest.join("src/helper").join(rel),
+    ];
+    if rel.contains("imagres") {
+        let alt = rel.replace("imagres", "images");
+        paths.extend([PathBuf::from(&alt), manifest.join(&alt), manifest.join("src").join(&alt)]);
+    } else if rel.contains("images") {
+        let alt = rel.replace("images", "imagres");
+        paths.extend([PathBuf::from(&alt), manifest.join(&alt), manifest.join("src").join(&alt)]);
+    }
+    paths.into_iter().find(|p| p.exists()).unwrap_or_else(|| manifest.join(rel))
+}
 
 pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::Error>> {
-    let cfg_path = ["config.json", "yeni/config.json"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("config.json");
-    let cfg: Value = serde_json::from_str(&fs::read_to_string(cfg_path)?)?;
+    let cfg_file = resolve_path("config.json");
+    let cfg: Value = serde_json::from_str(&fs::read_to_string(&cfg_file).map_err(|e| format!("config.json okunamadı ({:?}): {}", cfg_file, e))?)?;
     let ip = cfg["qwen"].as_str().unwrap_or("localhost");
     let model = cfg["model"].as_str().unwrap_or("qwen3.8:38b");
     let host = if ip.contains(':') { ip.to_string() } else { format!("{}:11434", ip) };
@@ -18,11 +37,8 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
     });
 
     if !image.is_empty() {
-        let alt = format!("yeni/{image}");
-        let b64 = fs::read(image)
-            .or_else(|_| fs::read(&alt))
-            .map(|b| STANDARD.encode(b))
-            .unwrap_or_else(|_| image.to_string());
+        let img_path = resolve_path(image);
+        let b64 = fs::read(&img_path).map(|b| STANDARD.encode(b)).unwrap_or_else(|_| image.to_string());
         payload["images"] = json!([b64]);
     }
 
@@ -30,6 +46,7 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
     Ok(res["response"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(res))
 }
 
+#[allow(dead_code)]
 pub fn ask_qwen_json(input: &Value) -> Result<Value, Box<dyn std::error::Error>> {
     ask_qwen(input["prompt"].as_str().unwrap_or(""), input["image"].as_str().unwrap_or(""))
 }

@@ -6,24 +6,18 @@ mod yolo {
     pub mod yolo;
 }
 
-use std::{fs, path::Path};
+use helper::ask_qwen::resolve_path;
+use std::fs;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let img = [
-        "images/referans.jpeg",
-        "imagres/referans.jpeg",
-        "yeni/images/referans.jpeg",
-        "yeni/imagres/referans.jpeg",
-    ]
-    .into_iter()
-    .find(|p| Path::new(p).exists())
-    .unwrap_or("images/referans.jpeg");
+    let img_path = resolve_path("imagres/referans.jpeg");
+    let img_str = img_path.to_str().unwrap_or("imagres/referans.jpeg");
 
-    let res = yolo::metrics::update_metrics(img)?;
+    let res = yolo::metrics::update_metrics(img_str)?;
     println!("Qwen yanıtı:\n{res:#}");
 
-    let metrics_path = ["metrics.json", "yeni/metrics.json"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("metrics.json");
-    let saved = fs::read_to_string(metrics_path)?;
+    let metrics_file = resolve_path("metrics.json");
+    let saved = fs::read_to_string(&metrics_file)?;
     println!("metrics.json başarıyla doğrulandı:\n{saved}");
     Ok(())
 }
