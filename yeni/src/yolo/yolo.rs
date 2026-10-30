@@ -1,5 +1,19 @@
-//girdi json
-//çıktı json
+use serde_json::{json, Value};
 
+pub fn process_yolo(mut metrics: Value, image_url: &str, yolo_v: &str) -> Value {
+    if let Value::Object(ref mut map) = metrics {
+        map.insert("image_url".into(), json!(image_url));
+        map.insert("yolo_version".into(), json!(yolo_v));
+        metrics
+    } else {
+        json!({
+            "metrics": metrics,
+            "image_url": image_url,
+            "yolo_version": yolo_v
+        })
+    }
+}
 
-//AI! parametreler =>json metrics,string image_url,string yolo_v=> içine bu iki paramtereyi alıp gelen verilen 
+pub fn detect(metrics: Value, image_url: &str, yolo_v: &str) -> Value {
+    process_yolo(metrics, image_url, yolo_v)
+}
