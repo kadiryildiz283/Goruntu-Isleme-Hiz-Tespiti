@@ -19,5 +19,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let metrics_file = resolve_path("metrics.json");
     let saved = fs::read_to_string(&metrics_file)?;
     println!("metrics.json başarıyla doğrulandı:\n{saved}");
+
+    let yolo_res = yolo::yolo::detect_ball(img_str)?;
+    println!("YOLO v16 tespit ve kayıt sonucu:\n{yolo_res:#}");
     Ok(())
 }
