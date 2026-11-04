@@ -1,13 +1,16 @@
 /**
  * Amaç: ESP32 ile TMC2208 sürücüsü üzerinden T8 vidalı mili 5 dakika boyunca
- * git-gel (ping-pong) hareketi yaptırmak ve her döngüde hızı kademeli artırmak.
+ * git-gel (ping-pong) hareketi yaptırmak.
+ * Gidiş: Sabit hızla (3000 step/s - 3 kat hız)
+ * Dönüş: Artan hızla (her dönüşte hızlanarak artan profil)
+ * Başlangıç: Tersi yönden başlama (setPinsInverted false)
  *
  * Örnek JSON Çıktıları:
  * // Başlangıç:
- * {"event": "startup", "message": "5 dakikalik test basladi", "max_speed": 1000.0}
+ * {"event": "startup", "message": "5 dakikalik test basladi", "max_speed": 3000.0}
  * // Yön ve Hız Değişimi:
- * {"event": "direction_change", "new_target_steps": 200000, "new_max_speed": 1500.0,
- * "acceleration": 750.0}
+ * {"event": "direction_change", "new_target_steps": 0, "new_max_speed": 4500.0, "acceleration":
+ * 1500.0}
  * // Periyodik Durum Logu:
  * {"event": "status", "elapsed_time_ms": 15000, "current_position": 45320}
  * // Bitiş Logu:
@@ -24,7 +27,7 @@ const int EN_PIN = 25;    // Sürücü ENABLE pini (TMC2208)
 
 // --- Mekanik Kalibrasyon ---
 const long STEPS_PER_MM = 400;        // 1 mm için gereken adım sayısı
-const long TRAVEL_DISTANCE_MM = 500;  // Git-gel mesafesi (50 cm)
+const long TRAVEL_DISTANCE_MM = 200;  // Git-gel mesafesi kısaltıldı (20 cm / 200 mm)
 const long TARGET_POSITION = TRAVEL_DISTANCE_MM * STEPS_PER_MM;
 
 // --- Zaman ve Hız Değişkenleri ---
@@ -32,9 +35,11 @@ const unsigned long TEST_DURATION_MS = 300000;  // 5 Dakika
 unsigned long startTime = 0;
 unsigned long lastLogTime = 0;
 
-float currentMaxSpeed = 1000.0;  // Başlangıç hızı (adım/saniye)
-float speedIncrement = 500.0;    // Her uç noktada artırılacak hız miktarı
-float maxSpeedLimit = 8000.0;    // ESP32 ve Sürücü sınırını aşmamak için tavan hız
+const float FORWARD_SPEED =
+    6000.0;                     // Sabit gidiş hızı (2 kat daha artırıldı: 6000 step/s = 15.0 mm/s)
+float returnMaxSpeed = 6000.0;  // Geri dönüş başlangıç tavan hızı (her dönüşte artar)
+float speedIncrement = 3000.0;  // Her geri dönüşte artırılacak hız miktarı
+float maxSpeedLimit = 24000.0;  // ESP32 ve TMC2208 tavan hız sınırı
 
 // Sürücü nesnesi (Step ve Dir pinleri ile)
 AccelStepper stepper(AccelStepper::DRIVER, STEP_PIN, DIR_PIN);
@@ -47,8 +52,10 @@ void setup() {
   digitalWrite(EN_PIN, LOW);
 
   // Başlangıç parametreleri
-  stepper.setMaxSpeed(currentMaxSpeed);
-  stepper.setAcceleration(currentMaxSpeed / 2.0);  // İvmelenme hızın yarısı
+  stepper.setMinPulseWidth(20);                 // TMC2208 darbe genişliği (mikrosaniye)
+  stepper.setPinsInverted(true, false, false);  // Tersi yönden başlat (yön tekrar tersine çevrildi)
+  stepper.setMaxSpeed(FORWARD_SPEED);
+  stepper.setAcceleration(3000.0);  // Sabit gidiş hızına hızlı ve dinamik oturma
   stepper.moveTo(TARGET_POSITION);
 
   startTime = millis();
@@ -56,7 +63,7 @@ void setup() {
   // Başlangıç JSON Logu
   Serial.print(
       "{\"event\": \"startup\", \"message\": \"5 dakikalik test basladi\", \"max_speed\": ");
-  Serial.print(currentMaxSpeed);
+  Serial.print(FORWARD_SPEED);
   Serial.println("}");
 }
 
@@ -77,32 +84,44 @@ void loop() {
 
   // 2. GİT-GEL VE HIZLANMA MANTIĞI
   if (stepper.distanceToGo() == 0) {
-    // Hızı artır (Tavan hıza ulaşılmadıysa)
-    if (currentMaxSpeed < maxSpeedLimit) {
-      currentMaxSpeed += speedIncrement;
-      stepper.setMaxSpeed(currentMaxSpeed);
-      stepper.setAcceleration(currentMaxSpeed / 2.0);
+    long newTarget;
+    float currentSpeed;
+    float currentAccel;
+
+    if (stepper.currentPosition() == TARGET_POSITION) {
+      // Gidiş tamamlandı -> Artarak geri dön (Dönüş fazı)
+      if (returnMaxSpeed < maxSpeedLimit) {
+        returnMaxSpeed += speedIncrement;
+      }
+      currentSpeed = returnMaxSpeed;
+      currentAccel = 2500.0;  // Artan rampa ivmesi
+      newTarget = 0;
+    } else {
+      // Dönüş tamamlandı -> Sabit hızla tekrar git (Gidiş fazı)
+      currentSpeed = FORWARD_SPEED;
+      currentAccel = 3000.0;
+      newTarget = TARGET_POSITION;
     }
 
-    // Yönü tersine çevir
-    long newTarget = (stepper.currentPosition() == TARGET_POSITION) ? 0 : TARGET_POSITION;
+    stepper.setMaxSpeed(currentSpeed);
+    stepper.setAcceleration(currentAccel);
     stepper.moveTo(newTarget);
 
     // Aksiyon JSON Logu
     Serial.print("{\"event\": \"direction_change\", \"new_target_steps\": ");
     Serial.print(newTarget);
     Serial.print(", \"new_max_speed\": ");
-    Serial.print(currentMaxSpeed);
+    Serial.print(currentSpeed);
     Serial.print(", \"acceleration\": ");
-    Serial.print(currentMaxSpeed / 2.0);
+    Serial.print(currentAccel);
     Serial.println("}");
   }
 
   // Motoru yürüt
   stepper.run();
 
-  // 3. PERİYODİK DURUM LOGU (Her 5 saniyede bir JSON çıktısı üret)
-  if (millis() - lastLogTime > 5000) {
+  // 3. PERİYODİK DURUM LOGU (Her 2 saniyede bir JSON çıktısı üret)
+  if (millis() - lastLogTime > 2000) {
     lastLogTime = millis();
     Serial.print("{\"event\": \"status\", \"elapsed_time_ms\": ");
     Serial.print(currentTime);
