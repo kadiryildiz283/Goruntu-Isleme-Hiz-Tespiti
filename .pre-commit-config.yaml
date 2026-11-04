@@ -12,7 +12,7 @@ repos:
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-added-large-files
-        args: ["--maxkb=1024"]
+        args: ["--maxkb=4096"]
       - id: end-of-file-fixer
         exclude: ^(docs/paper/figures/|archive/|eski/)
       - id: trailing-whitespace

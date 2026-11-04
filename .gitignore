@@ -70,10 +70,17 @@ models/
 
 # ===== Medya ve ham veri =====
 *.mp4
+*.MP4
+*.m4v
+*.M4V
 *.mkv
+*.MKV
 *.avi
+*.AVI
 *.mov
+*.MOV
 *.webm
+*.WEBM
 *.png
 *.jpg
 *.jpeg
@@ -143,3 +150,17 @@ firmware/platformio.local.ini
 
 # ===== Yanlışlıkla oluşmuş / yetim dosyalar =====
 ,*
+.aider*
+
+datasets/
+
+# ===== Rust =====
+target/
+**/target/
+
+# ===== Test ve Koşu Çıktıları =====
+output/
+output_frames/
+**/output/
+**/output_frames/
+yeni/forespeed
