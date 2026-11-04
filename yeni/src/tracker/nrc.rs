@@ -1,0 +1,129 @@
+// Girdi: 14 NRC özniteliği ([f64; 14]) ve ONNX model dosya yolu (örn. "nrc_deep_physics.onnx")
+//   Örnek: infer_nrc(&model, &[x_m, z_m, v_raw, du_dt, dv_dt, sigma_m, bw, bh, by, conf, innov, h_deg, age, dt])
+// Çıktı: Result<(f64, f64), Box<dyn Error>> -> (delta_v_m_s, confidence_weight)
+
+use crate::helper::ask_qwen::resolve_path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use tract_onnx::prelude::*;
+
+pub type NrcOnnxModel = Arc<TypedRunnableModel>;
+
+// Varsayılan şampiyon NRC ONNX model dosya adı
+pub const DEFAULT_NRC_ONNX: &str = "nrc_deep_physics.onnx";
+
+// NRC ONNX modelini diskten bir kez yükleyip süreç boyunca bellekte (OnceLock) tutar.
+// Girdi şekli: [1, 14] f32, Çıktı şekli: [1, 2] f32 -> [delta_v_m_s, confidence_weight]
+pub fn load_nrc_model(model_path: &Path) -> Result<NrcOnnxModel, Box<dyn std::error::Error>> {
+    static CACHED_NRC: OnceLock<(PathBuf, NrcOnnxModel)> = OnceLock::new();
+    if let Some((cached_path, cached_model)) = CACHED_NRC.get() {
+        if cached_path == model_path {
+            return Ok(cached_model.clone());
+        }
+    }
+    let model = tract_onnx::onnx()
+        .model_for_path(model_path)?
+        .with_input_fact(0, InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 14)))?
+        .into_optimized()?
+        .into_runnable()?;
+    let _ = CACHED_NRC.set((model_path.to_path_buf(), model.clone()));
+    Ok(model)
+}
+
+// Varsayılan şampiyon NRC modelini ("nrc_deep_physics.onnx") çözer ve yükler
+pub fn load_default_nrc_model() -> Option<NrcOnnxModel> {
+    let path_str = resolve_path(DEFAULT_NRC_ONNX);
+    let path = Path::new(&path_str);
+    if !path.exists() {
+        return None;
+    }
+    load_nrc_model(path).ok()
+}
+
+// 14 NRC özniteliği üzerinden ONNX çıkarımı yaparak (delta_v_m_s, confidence_weight) döner
+pub fn infer_nrc(model: &NrcOnnxModel, features: &[f64; 14]) -> Result<(f64, f64), Box<dyn std::error::Error>> {
+    if !features.iter().all(|v| v.is_finite()) {
+        return Ok((0.0, 0.0));
+    }
+    let input_vec: Vec<f32> = features.iter().map(|&v| v as f32).collect();
+    let input_tensor: Tensor = tract_ndarray::Array2::from_shape_vec((1, 14), input_vec)?.into();
+    let result = model.run(tvec!(input_tensor.into()))?;
+    let out_view = result[0].to_plain_array_view::<f32>()?;
+    let slice = out_view.as_slice().ok_or("NRC ONNX çıktı dilimi okunamadı")?;
+    if slice.len() < 2 {
+        return Err("NRC ONNX çıktısı en az 2 eleman [delta_v, weight] içermelidir".into());
+    }
+    let delta_v_m_s = (slice[0] as f64).clamp(-20.0, 20.0);
+    let weight = (slice[1] as f64).clamp(0.01, 50.0);
+    Ok((delta_v_m_s, weight))
+}
+
+// Ağırlıklı medyan hesabı: bir videodaki karelerin NRC hızlarını (mm/s veya km/h)
+// modelin ürettiği güven ağırlıklarıyla birleştirir
+pub fn weighted_median_speed(speeds_and_weights: &[(f64, f64)]) -> f64 {
+    if speeds_and_weights.is_empty() {
+        return 0.0;
+    }
+    let mut items: Vec<(f64, f64)> = speeds_and_weights
+        .iter()
+        .copied()
+        .filter(|(s, w)| s.is_finite() && w.is_finite() && *w > 0.0)
+        .collect();
+    if items.is_empty() {
+        return 0.0;
+    }
+    items.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let total_w: f64 = items.iter().map(|(_, w)| *w).sum();
+    let cutoff = total_w * 0.5;
+    let mut acc = 0.0;
+    for (s, w) in &items {
+        acc += *w;
+        if acc >= cutoff {
+            return *s;
+        }
+    }
+    items.last().map(|(s, _)| *s).unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_nrc_onnx_models_load_and_infer() {
+        // CitroenC4Picasso_101 (GT = 101 km/h = 28.0556 m/s) erken yakınsama karesi (track_age = 7, Z = 73.84 m, v_raw = 22.22 m/s)
+        let ramp_features: [f64; 14] = [
+            -23.731020,
+            73.835925,
+            22.221723,
+            29.940120,
+            -29.940120,
+            1.582770,
+            0.022396,
+            0.036111,
+            0.662682,
+            0.662554,
+            2.448466,
+            4.206492,
+            7.0,
+            0.033400,
+        ];
+
+        for model_name in ["nrc_deep_physics.onnx", "nrc_micro_resmlp.onnx", "nrc_dual_head.onnx"] {
+            let p_str = resolve_path(model_name);
+            let path = Path::new(&p_str);
+            assert!(path.exists(), "NRC ONNX dosyası bulunamadı: {:?}", path);
+            let model = load_nrc_model(path).expect("NRC ONNX yüklenemedi");
+            let (dv, w) = infer_nrc(&model, &ramp_features).expect("NRC çıkarımı başarısız");
+            assert!(dv.is_finite() && w > 0.0);
+            // Uzak mesafede (73.8m, track_age=7) v_raw = 22.22 m/s iken gerçek hız 28.05 m/s olduğu için
+            // NRC modelinin pozitif düzeltme (dv > 0.5 m/s) üretmesi beklenir
+            assert!(
+                dv > 0.5 && dv < 10.0,
+                "{} beklenen pozitif düzeltme aralığında değil: dv={}",
+                model_name,
+                dv
+            );
+        }
+    }
+}

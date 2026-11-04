@@ -1,0 +1,40 @@
+{
+  "schema": "cpe_meta",
+  "model_version": "cpe_v1",
+  "feature_version": 1,
+  "feature_names": [
+    "bbox_cx",
+    "bbox_cy",
+    "bbox_width",
+    "bbox_height",
+    "mask_center_x",
+    "mask_center_y",
+    "ellipse_major",
+    "ellipse_minor",
+    "mask_quality",
+    "ground_prob",
+    "occlusion_ratio",
+    "yolo_conf"
+  ],
+  "outputs": [
+    "du_over_h",
+    "dv_over_h",
+    "log_sigma_u_over_h",
+    "log_sigma_v_over_h"
+  ],
+  "normalization_baked": true,
+  "spge_calibration": {
+    "VS13": {
+      "h_cam_mm": 1200.0,
+      "optimal_pitch_deg": 0.87,
+      "min_pitch_deg": -5.8,
+      "max_pitch_deg": 8.07
+    },
+    "ForeSpeed": {
+      "h_cam_mm": 2500.0,
+      "optimal_pitch_deg": 17.83,
+      "min_pitch_deg": -10.23,
+      "max_pitch_deg": 42.84
+    }
+  }
+}

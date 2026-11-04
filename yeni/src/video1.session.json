@@ -1,0 +1,11 @@
+{
+  "_comment": "video1.mp4 (halıda yuvarlanan top) sahne sözleşmesi. Bu videoda HİÇBİR değer ölçülmedi: top çapı, HFOV ve zemin (kamera yüksekliği/pitch) önceki varsayımlardan gelir. Zemin değerleri, varsayılan f ve top çapı altında durgun top merkezlerine düzlem oturtularak bulunmuştu. Ölçümlü videolarda source=measured kullanılmalıdır.",
+  "video": "video1.mp4",
+  "ball_diameter_mm": {"value": 40.0, "source": "assumed"},
+  "camera": {"hfov_deg": {"value": 65.0, "source": "assumed"}},
+  "ground": {
+    "camera_height_mm": {"value": 98.9, "source": "assumed"},
+    "pitch_deg": {"value": 62.8, "source": "assumed"}
+  },
+  "cpe_model": null
+}
