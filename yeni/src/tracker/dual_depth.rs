@@ -37,12 +37,19 @@ pub struct DualDepthVerifier {
     pub chi2_threshold: f64,
     // Kutu genişliği ölçüm gürültüsü (px); Pinhole belirsizliği σ_Z = Z² σ_w / (f D)
     pub sigma_w_px: f64,
+    // Hedefin fiziksel şekil/eliptiklik, bakış açısı ve arka plan kenar kontrastı kaynaklı
+    // ölçekten bağımsız bağıl genişlik toleransı (örn. 0.045 = %4.5 -> 3σ = %13.5)
+    pub rel_shape_sigma: f64,
 }
 
 impl Default for DualDepthVerifier {
-    // Varsayılan: 3σ eşiği ve 1 px kutu genişliği gürültüsü (varsayım; ölçümlü veriyle kalibre edilecek)
+    // Varsayılan: 3σ eşiği, 1 px kutu genişliği gürültüsü ve %4.5 ölçekten bağımsız şekil toleransı
     fn default() -> Self {
-        Self { chi2_threshold: DEFAULT_CHI2_THRESHOLD, sigma_w_px: 1.0 }
+        Self {
+            chi2_threshold: DEFAULT_CHI2_THRESHOLD,
+            sigma_w_px: 1.0,
+            rel_shape_sigma: 0.045,
+        }
     }
 }
 
@@ -116,7 +123,12 @@ impl DualDepthVerifier {
         // σ_ground devasa olduğunda χ² paydası büyüyüp sahte tutarlılık (χ² ≈ 0) üretmemelidir.
         let (chi2, rel_pct, is_on_ground) = match (z_pinhole, z_ground) {
             (Some(zp), Some(zg)) => {
-                let c = (zp - zg).powi(2) / (sigma_pinhole.powi(2) + sigma_ground.powi(2));
+                // Zemin ışını geometrik olarak keskinse (σ_g / Z_g < %5; dik veya yakın bakış),
+                // fiziksel şekil/eliptiklik belirsizliği Pinhole test alt sınırını belirler.
+                // Ufuk çizgisine yakın sığ açılarda (σ_g / Z_g >= %5) payda şişirilmez.
+                let ground_sharpness = 1.0 - (sigma_ground / (zg * 0.05)).clamp(0.0, 1.0);
+                let sigma_pin_test = sigma_pinhole.max(zp * self.rel_shape_sigma.max(0.0) * ground_sharpness);
+                let c = (zp - zg).powi(2) / (sigma_pin_test.powi(2) + sigma_ground.powi(2));
                 let pct = (zp - zg).abs() / zp.max(zg) * 100.0;
                 let horizon_degenerate = sigma_ground > zg * 0.5 || zg > 150_000.0 || pct > 50.0;
                 (Some(c), pct, c <= self.chi2_threshold && !horizon_degenerate)
@@ -222,5 +234,23 @@ mod tests {
         let near = v.verify(&cam(), None, [450, 450, 100, 100], &c, 80.0, false).unwrap();
         let far = v.verify(&cam(), None, [475, 475, 50, 50], &c, 80.0, false).unwrap();
         assert!((far.sigma_pinhole / near.sigma_pinhole - 4.0).abs() < 1e-9);
+    }
+
+    // Doğal arka plan / hafif şekil daralmasında (%4 kutu farkı) üstten bakışta zemin kilidi korunmalı,
+    // ancak ciddi sapmada (%30 havada/uyumsuz) yine reddedilmelidir
+    #[test]
+    fn test_scale_invariant_shape_tolerance_preserves_ground_lock() {
+        let gp = GroundPlane::new(691.0, 89.0).unwrap();
+        let c = contact(500.0, 500.0, 2.0);
+        // Gerçek merkez derinliği ~657.8 mm iken kutu genişliği %4 dar ölçülürse (Z_pin ≈ 685 mm)
+        let small_jitter = DualDepthVerifier::default()
+            .verify(&cam(), Some(&gp), [450, 450, 97, 97], &c, 66.5, false)
+            .unwrap();
+        assert!(small_jitter.is_on_ground, "küçük %4 şekil sapması zeminde kalmalı: chi2={:?}", small_jitter.chi2);
+        // %35 kutu sapması (Z_pin ≈ 950 mm vs Z_gnd ≈ 658 mm): kesinlikle reddedilmeli
+        let big_mismatch = DualDepthVerifier::default()
+            .verify(&cam(), Some(&gp), [465, 465, 70, 70], &c, 66.5, false)
+            .unwrap();
+        assert!(!big_mismatch.is_on_ground, "büyük %35 sapma reddedilmeli: chi2={:?}", big_mismatch.chi2);
     }
 }

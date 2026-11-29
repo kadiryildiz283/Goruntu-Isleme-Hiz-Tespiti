@@ -14,6 +14,7 @@ pub use nrc::{infer_nrc, load_default_nrc_model, load_nrc_model, weighted_median
 
 use crate::cpe::{CpeEstimate, CpeSource};
 use crate::geometry::{GroundPlane, PinholeCamera, Point3D};
+use std::collections::VecDeque;
 
 // İzleyicinin bir kare için aldığı girdi
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -282,6 +283,13 @@ impl Kalman1D {
         self.p_pos_vel = 0.0;
     }
 
+    // Durağan halden harekete geçişte hız varyansını canlandır (sluggish lag önlenir)
+    fn wake_from_stationary(&mut self) {
+        if self.q_acc <= 1000.0 && self.p_vel < 500.0 {
+            self.p_vel = 500.0;
+        }
+    }
+
     // Yeniden tespit edildiğinde konumu ata ve hızı sıfırla (Re-entry reset)
     fn reset_pos(&mut self, pos: f64) {
         self.pos = pos;
@@ -391,6 +399,13 @@ impl KalmanFilter3D {
         self.kz.zero_velocity();
     }
 
+    // Durağan halden harekete geçişte 3B hız varyansını canlandır
+    fn wake_from_stationary(&mut self) {
+        self.kx.wake_from_stationary();
+        self.ky.wake_from_stationary();
+        self.kz.wake_from_stationary();
+    }
+
     // 3B Konumu yeniden konumlandır ve hızı sıfırla
     #[allow(dead_code)]
     fn reset_pos(&mut self, pt: &Point3D) {
@@ -427,12 +442,24 @@ fn measurement_variance(camera: &PinholeCamera, u: f64, v: f64, z: f64, sigma_z:
 //       ground_plane - isteğe bağlı zemin (None ise zemin yolu kapalı)
 // Returns: (SpeedRecord listesi, SpeedSummary)
 // Raises: dt ≤ 0 veya tespit edilmiş karede CPE kestirimi eksikse hata (Fail-Closed)
+#[allow(dead_code)]
 pub fn compute_speed_profile_3d(
     frames: &[TrackerFrame],
     dt: f64,
     camera: &PinholeCamera,
     ball_real_diameter_mm: f64,
     ground_plane: Option<&GroundPlane>,
+) -> Result<(Vec<SpeedRecord>, SpeedSummary), Box<dyn std::error::Error>> {
+    compute_speed_profile_3d_with_options(frames, dt, camera, ball_real_diameter_mm, ground_plane, false)
+}
+
+pub fn compute_speed_profile_3d_with_options(
+    frames: &[TrackerFrame],
+    dt: f64,
+    camera: &PinholeCamera,
+    ball_real_diameter_mm: f64,
+    ground_plane: Option<&GroundPlane>,
+    force_nrc: bool,
 ) -> Result<(Vec<SpeedRecord>, SpeedSummary), Box<dyn std::error::Error>> {
     // Kural 2.2: Zaman adımı dt <= 0 durumunda hız hesaplanamaz (Fail-Closed)
     if dt <= 0.0 || !dt.is_finite() {
@@ -443,10 +470,14 @@ pub fn compute_speed_profile_3d(
     let mut records = Vec::with_capacity(frames.len());
     let is_vehicle = ball_real_diameter_mm >= 500.0;
     let mut kalman = KalmanFilter3D::new(is_vehicle);
-    let nrc_onnx = if is_vehicle { load_default_nrc_model() } else { None };
+    // Evrensel ölçekten bağımsız çarpımsal NRC v2 (5 mm/s .. 105+ km/h) tüm ölçeklerde doğal olarak etkindir
+    let _ = force_nrc;
+    let nrc_onnx = load_default_nrc_model();
 
     let mut prev_detected_3d: Option<(Point3D, f64)> = None;
     let mut prev_bbox: Option<[u32; 4]> = None;
+    let mut static_window: VecDeque<(f64, f64, f64, f64, f64)> = VecDeque::with_capacity(32);
+    let mut prev_was_stationary = false;
     let mut prev_center: Option<(f64, f64, f64)> = None;
     let mut prev_heading_rad: Option<f64> = None;
     let mut current_track_age: usize = 0;
@@ -506,15 +537,27 @@ pub fn compute_speed_profile_3d(
             dual = Some(res);
         }
 
-        // 2. Durur hal (alt piksel) kontrolü: kutu merkezi ve boyutu 1.5 px'ten az değişiyorsa
+        // 2. Durur hal (çok-kareli kayan zaman penceresi ZUPT) kontrolü:
+        //    Tek karelik piksel adımı küçük olsa bile 0.45 sn boyunca sürekli yer değiştirme varsa
+        //    (örn. 5 mm/s = 0.4 px/kare yavaş hareket) durur hal tetiklenmez; yalnızca gerçek salınım kilitlenir.
+        const STATIC_WINDOW_SEC: f64 = 0.45;
         let is_subpixel_static = match (detected, prev_bbox) {
             (true, Some(p)) => {
                 let du = cx - (p[0] as f64 + p[2] as f64 / 2.0);
                 let dv = cy - (p[1] as f64 + p[3] as f64 / 2.0);
                 let dw = bw - p[2] as f64;
                 let dh = bh - p[3] as f64;
-                let pixel_static = du.abs() < 1.5 && dv.abs() < 1.5 && dw.abs() < 1.5 && dh.abs() < 2.0;
+                let step_static = du.abs() < 1.5 && dv.abs() < 1.5 && dw.abs() < 1.5 && dh.abs() < 2.0;
                 let is_exact_dup = du.abs() < 0.25 && dv.abs() < 0.25 && dw.abs() < 0.25 && dh.abs() < 0.25;
+                let window_static = if let Some(&(_, ox, oy, obw, obh)) = static_window.front() {
+                    let net_disp = (cx - ox).hypot(cy - oy);
+                    let net_dw = (bw - obw).abs();
+                    let net_dh = (bh - obh).abs();
+                    net_disp < 2.2 && net_dw < 2.5 && net_dh < 3.0
+                } else {
+                    true
+                };
+                let pixel_static = step_static && window_static;
                 if is_vehicle {
                     // Araç uzaktayken (Z > 5m) piksel değişimi doğal olarak küçüktür; ancak video başı donuk kareler (is_exact_dup) durağan sayılır
                     let is_close = measurement.as_ref().map(|(pt, _, _)| pt.z < 5000.0).unwrap_or(true);
@@ -528,11 +571,28 @@ pub fn compute_speed_profile_3d(
         if detected {
             stationary_count = if is_subpixel_static { stationary_count + 1 } else { 0 };
             prev_bbox = Some(bbox);
+            static_window.push_back((ts, cx, cy, bw, bh));
+            while static_window.len() > 2 {
+                if let Some(&(front_ts, ..)) = static_window.front() {
+                    if ts - front_ts > STATIC_WINDOW_SEC {
+                        static_window.pop_front();
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
         } else {
             stationary_count = 0;
             prev_bbox = None;
+            static_window.clear();
         }
         let is_stationary = detected && stationary_count >= 2;
+        if prev_was_stationary && !is_stationary && detected && !is_vehicle {
+            kalman.wake_from_stationary();
+        }
+        prev_was_stationary = is_stationary;
 
         // 3. Görüş dışı ve kayıp takip yönetimi
         let max_lost_for_coasting = if is_vehicle { 6 } else { 1 };
@@ -726,9 +786,10 @@ pub fn compute_speed_profile_3d(
             smoothed_speed_kmh: 0.0,
         };
 
-        // Araç senaryolarında (is_vehicle) ONNX NRC modeli ile artık hız hatasını (delta_v) düzelt
+        // Tüm ölçeklerde (düşük hızlı düzenek/masaüstü + yüksek hızlı araçlar) Evrensel ONNX NRC v2 düzeltmesi
         let is_near_exit_border = is_vehicle && (k_pt.z < 5800.0 || bw > (camera.width as f64 * 0.36));
-        if is_vehicle && detected && !rec.is_clipped && !is_near_exit_border && !rec.is_stationary && track_age >= 4 && k_speed_3d > 2500.0 {
+        let nrc_speed_gate = if is_vehicle { 2500.0 } else { 1.0 };
+        if detected && !rec.is_clipped && !is_near_exit_border && !rec.is_stationary && track_age >= 4 && k_speed_3d > nrc_speed_gate {
             if let Some(ref nrc_model) = nrc_onnx {
                 let feats = rec.nrc_features(camera.width, camera.height);
                 if let Ok((dv_m_s, weight)) = infer_nrc(nrc_model, &feats) {
@@ -803,7 +864,7 @@ pub fn compute_speed_profile_3d(
                 smoothed_speeds[i] = r.nrc_speed_3d_mm_s * 0.0036;
             }
         } else {
-            smoothed_speeds[i] = r.kalman_speed_3d_mm_s;
+            smoothed_speeds[i] = if r.nrc_weight > 0.0 { r.nrc_speed_3d_mm_s } else { r.kalman_speed_3d_mm_s };
         }
     }
 
@@ -816,9 +877,10 @@ pub fn compute_speed_profile_3d(
     let max_raw = detected_records.iter().map(|r| r.raw_speed_3d_mm_s).fold(0.0, f64::max);
     let max_filtered = detected_records.iter().map(|r| r.kalman_speed_3d_mm_s).fold(0.0, f64::max);
     let max_nrc = detected_records.iter().map(|r| r.nrc_speed_3d_mm_s).fold(0.0, f64::max);
+    let moving_speed_floor = if is_vehicle { 5.0 } else { 1.0 };
     let moving: Vec<_> = detected_records
         .iter()
-        .filter(|r| !r.is_stationary && r.kalman_speed_3d_mm_s > 5.0)
+        .filter(|r| !r.is_stationary && r.kalman_speed_3d_mm_s > moving_speed_floor)
         .collect();
     let avg_moving = if moving.is_empty() {
         0.0
@@ -849,8 +911,9 @@ pub fn compute_speed_profile_3d(
         let mut abs_devs: Vec<f64> = sorted.iter().map(|&v| (v - med).abs()).collect();
         abs_devs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let mad = abs_devs[abs_devs.len() / 2];
-        // Normal dağılım tutarlılık faktörü 1.4826 * MAD / sqrt(N) + derinlik kaynaklı taban belirsizlik
-        (1.4826 * mad / (speed_samples.len() as f64).sqrt()).max(15.0)
+        // Normal dağılım tutarlılık faktörü 1.4826 * MAD / sqrt(N) + ölçeğe uygun taban belirsizlik
+        let unc_floor = if is_vehicle { 15.0 } else { 0.5 };
+        (1.4826 * mad / (speed_samples.len() as f64).sqrt()).max(unc_floor)
     } else {
         0.0
     };
@@ -950,6 +1013,30 @@ mod tests {
         assert_eq!(records[2].raw_speed_3d_mm_s, 0.0);
         assert_eq!(records[4].kalman_speed_3d_mm_s, 0.0);
         assert_eq!(records[5].kalman_speed_3d_mm_s, 0.0);
+    }
+
+    // Yavaş ama sürekli hareketin (0.4 px/kare ≈ 5 mm/s) çok-kareli ZUPT tarafından sıfırlanmadığını doğrular
+    #[test]
+    fn test_slow_continuous_motion_not_zeroed_by_zupt() {
+        let cam = PinholeCamera::from_hfov(2160, 646, 69.5).unwrap();
+        let gp = GroundPlane::new(691.0, 89.0).unwrap();
+        let dt = 1.0 / 30.0;
+        // 5.0 mm/s hız -> Z=658 mm, fx≈1555 -> ~0.394 px/kare (120 kare = 4 saniye)
+        let px_per_frame = 5.0 * dt * cam.fx / 657.8;
+        let frames: Vec<_> = (0..120)
+            .map(|i| {
+                let x = (400.0 + i as f64 * px_per_frame).round() as u32;
+                frame(i, dt, true, [x, 250, 157, 157])
+            })
+            .collect();
+        let (records, summary) = compute_speed_profile_3d(&frames, dt, &cam, 66.5, Some(&gp)).unwrap();
+        let late_moving = records[30..].iter().filter(|r| !r.is_stationary).count();
+        assert!(late_moving >= 85, "yavaş sürekli hareket ZUPT ile kesilmemeli: late_moving={}", late_moving);
+        assert!(
+            (summary.avg_moving_speed_mm_s - 5.0).abs() < 0.7,
+            "5 mm/s beklenen yavaş hız doğru ölçülmeli: {:.2} mm/s",
+            summary.avg_moving_speed_mm_s
+        );
     }
 
     // Görüş dışına çıkışta hızın sönümlendiğini ve yeniden girişte sahte türev alınmadığını doğrular

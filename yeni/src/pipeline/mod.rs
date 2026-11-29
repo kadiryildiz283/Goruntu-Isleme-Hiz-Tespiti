@@ -9,7 +9,9 @@ use crate::cpe::{extract_features, is_bbox_clipped, CpeEstimate, CpeEstimator, C
 use crate::geometry::{calibrate_video_ground_plane, GroundPlane, PinholeCamera};
 use crate::helper::ask_qwen::resolve_path;
 use crate::scene::{coco_id_to_name, CameraSpec, SceneConfig, ValueSource};
-use crate::tracker::{compute_speed_profile_3d, SpeedRecord, SpeedSummary, TrackerFrame, NRC_FEATURE_NAMES};
+use crate::tracker::{
+    compute_speed_profile_3d_with_options, SpeedRecord, SpeedSummary, TrackerFrame, NRC_FEATURE_NAMES,
+};
 use crate::video::load_frames_to_ram;
 use crate::yolo::yolo::{draw_bbox, infer_frame_all, load_yolo_model};
 use rayon::prelude::*;
@@ -69,6 +71,134 @@ pub fn process_video_and_compute_speed(
 // Seçenekli video işleme: toplu veri seti taramalarında video çizimini atlayarak (render_video = false)
 // ve isteğe bağlı aktif zaman penceresi (active_time_window_sec) kullanarak çok yüksek hızda
 // yalnızca CSV özniteliklerini çıkarmayı sağlar
+// Hedef nesne kutusu tespit motoru seçimi (yalnızca Aşama 3.1'i değiştirir; geri kalan tüm mimari aynıdır)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectorKind {
+    Yolo,
+    PomponLab,
+}
+
+// sRGB -> CIE-LAB (OpenCV 0..255 ölçeği) dönüşümü
+#[inline]
+fn rgb_to_cv_lab(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    #[inline]
+    fn lin(c: u8) -> f32 {
+        let v = c as f32 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    }
+    #[inline]
+    fn f_xyz(t: f32) -> f32 {
+        if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 }
+    }
+    let rl = lin(r);
+    let gl = lin(g);
+    let bl = lin(b);
+    let x = (0.412453 * rl + 0.357580 * gl + 0.180423 * bl) / 0.950456;
+    let y = 0.212671 * rl + 0.715160 * gl + 0.072169 * bl;
+    let z = (0.019334 * rl + 0.119193 * gl + 0.950227 * bl) / 1.088754;
+    let fx = f_xyz(x);
+    let fy = f_xyz(y);
+    let fz = f_xyz(z);
+    let l_star = (116.0 * fy - 16.0).clamp(0.0, 100.0);
+    let a_star = 500.0 * (fx - fy);
+    let b_star = 200.0 * (fy - fz);
+    (l_star * 2.55, a_star + 128.0, b_star + 128.0)
+}
+
+// Düzenek üzerindeki sarı-yeşil ponpon hedefini CIE-LAB renk uzayında tespit edip [x, y, w, h] kutusu döner
+fn detect_pompon_lab_rgb(frame: &image::RgbImage) -> Vec<(f64, [u32; 4], u32)> {
+    let (w, h) = frame.dimensions();
+    if w < 16 || h < 16 {
+        return Vec::new();
+    }
+    // 2x2 örnekleme ile hızlı bağlantılı bileşen analizi
+    let step = 2usize;
+    let gw = (w as usize) / step;
+    let gh = (h as usize) / step;
+    let y_min_g = (70usize / step).min(gh);
+    let y_max_g = (540usize / step).min(gh);
+
+    let mut mask = vec![false; gw * gh];
+    for gy in y_min_g..y_max_g {
+        let py = (gy * step) as u32;
+        for gx in 0..gw {
+            let px = (gx * step) as u32;
+            let p = frame.get_pixel(px, py);
+            let (l, a, b) = rgb_to_cv_lab(p[0], p[1], p[2]);
+            if l > 165.0 && a < 123.0 && b > 140.0 {
+                mask[gy * gw + gx] = true;
+            }
+        }
+    }
+
+    let mut visited = vec![false; gw * gh];
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(1024);
+    let mut best: Option<(usize, usize, usize, usize, usize)> = None; // (area_cells, x0, y0, x1, y1)
+
+    for gy in y_min_g..y_max_g {
+        for gx in 0..gw {
+            let start = gy * gw + gx;
+            if !mask[start] || visited[start] {
+                continue;
+            }
+            visited[start] = true;
+            stack.clear();
+            stack.push((gx, gy));
+            let (mut x0, mut x1, mut y0, mut y1) = (gx, gx, gy, gy);
+            let mut count = 0usize;
+
+            while let Some((cx, cy)) = stack.pop() {
+                count += 1;
+                if cx < x0 { x0 = cx; }
+                if cx > x1 { x1 = cx; }
+                if cy < y0 { y0 = cy; }
+                if cy > y1 { y1 = cy; }
+
+                let neighbors = [
+                    (cx.wrapping_sub(1), cy),
+                    (cx + 1, cy),
+                    (cx, cy.wrapping_sub(1)),
+                    (cx, cy + 1),
+                ];
+                for (nx, ny) in neighbors {
+                    if nx < gw && ny >= y_min_g && ny < y_max_g {
+                        let ni = ny * gw + nx;
+                        if mask[ni] && !visited[ni] {
+                            visited[ni] = true;
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+            }
+
+            let area_px = count * step * step;
+            if !(3000..=65000).contains(&area_px) {
+                continue;
+            }
+            let bw = ((x1 - x0 + 1) * step) as f64;
+            let bh = ((y1 - y0 + 1) * step) as f64;
+            let ar = bw / bh.max(1.0);
+            if !(0.45..=2.2).contains(&ar) {
+                continue;
+            }
+            if best.map_or(true, |(ba, ..)| area_px > ba) {
+                best = Some((area_px, x0 * step, y0 * step, (x1 + 1) * step, (y1 + 1) * step));
+            }
+        }
+    }
+
+    match best {
+        Some((area_px, x0, y0, x1, y1)) => {
+            let bw = (x1.saturating_sub(x0)).max(1) as u32;
+            let bh = (y1.saturating_sub(y0)).max(1) as u32;
+            let fill = (area_px as f64 / (bw as f64 * bh as f64)).clamp(0.0, 1.0);
+            let conf = (fill / 0.785).clamp(0.55, 0.99);
+            vec![(conf, [x0 as u32, y0 as u32, bw, bh], 32)]
+        }
+        None => Vec::new(),
+    }
+}
+
 pub fn process_video_options(
     video_path: &Path,
     output_dir: &Path,
@@ -77,6 +207,30 @@ pub fn process_video_options(
     scene: &SceneConfig,
     render_video: bool,
     active_time_window_sec: Option<(f64, f64)>,
+) -> Result<PipelineOutput, Box<dyn std::error::Error>> {
+    process_video_with_detector(
+        video_path,
+        output_dir,
+        max_frames,
+        conf_threshold,
+        scene,
+        render_video,
+        active_time_window_sec,
+        DetectorKind::Yolo,
+        false,
+    )
+}
+
+pub fn process_video_with_detector(
+    video_path: &Path,
+    output_dir: &Path,
+    max_frames: Option<usize>,
+    conf_threshold: f32,
+    scene: &SceneConfig,
+    render_video: bool,
+    active_time_window_sec: Option<(f64, f64)>,
+    detector: DetectorKind,
+    force_nrc: bool,
 ) -> Result<PipelineOutput, Box<dyn std::error::Error>> {
     println!(">>> 1. Video RAM'e yükleniyor: {:?}", video_path);
     let t0 = Instant::now();
@@ -114,9 +268,17 @@ pub fn process_video_options(
     let cpe = CpeEstimator::load(scene.cpe_model.as_deref())?;
     println!("    CPE: {}", cpe.label());
 
-    // 2. YOLO modelini yükle
-    println!(">>> 2. YOLO26s ONNX modeli hazırlanıyor...");
-    let model = load_yolo_model(&resolve_path("yolo26s.onnx"))?;
+    // 2. Hedef dedektörü hazırlığı (YOLO26s veya düzenek ponpon LAB)
+    let yolo_model = match detector {
+        DetectorKind::Yolo => {
+            println!(">>> 2. YOLO26s ONNX modeli hazırlanıyor...");
+            Some(load_yolo_model(&resolve_path("yolo26s.onnx"))?)
+        }
+        DetectorKind::PomponLab => {
+            println!(">>> 2. Hedef dedektörü: POMPON-LAB (geri kalan tüm mimari orijinal CPE/Kalman/NRC/BEV)");
+            None
+        }
+    };
 
     // 3. Tespit + CPE öznitelikleri (Rayon paralel). Öznitelikler kutu çizilmeden ÖNCE hesaplanır.
     println!(">>> 3. Kareler üzerinde nesne tespiti ve CPE öznitelik çıkarımı (Rayon paralel)...");
@@ -134,7 +296,13 @@ pub fn process_video_options(
                     return Vec::new();
                 }
             }
-            infer_frame_all(&model, frame, conf_threshold, &scene.target_classes).unwrap_or_default()
+            match (&yolo_model, detector) {
+                (Some(model), DetectorKind::Yolo) => {
+                    infer_frame_all(model, frame, conf_threshold, &scene.target_classes).unwrap_or_default()
+                }
+                (_, DetectorKind::PomponLab) => detect_pompon_lab_rgb(frame),
+                _ => Vec::new(),
+            }
         })
         .collect();
 
@@ -373,12 +541,13 @@ pub fn process_video_options(
         }
     }
 
-    let (records, summary) = compute_speed_profile_3d(
+    let (records, summary) = compute_speed_profile_3d_with_options(
         &tracker_frames,
         dt,
         &camera,
         scene.ball_diameter_mm.value,
         active_ground_plane.as_ref(),
+        force_nrc,
     )?;
 
     // 5. CSV çıktıları

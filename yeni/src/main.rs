@@ -261,6 +261,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut window_arg: Option<(f64, f64)> = None;
     let mut render_video = true;
     let mut cpe_model_arg: Option<String> = None;
+    let mut detector_kind = pipeline::DetectorKind::Yolo;
+    let mut force_nrc = false;
 
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
@@ -342,6 +344,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--cpe-model" => {
                 cpe_model_arg = Some(it.next().ok_or("--cpe-model bir dosya yolu veya 'none' bekler")?.clone());
+            }
+            "--detector" => {
+                let val = it.next().ok_or("--detector 'yolo' veya 'pompon' bekler")?.to_lowercase();
+                detector_kind = match val.as_str() {
+                    "yolo" => pipeline::DetectorKind::Yolo,
+                    "pompon" | "lab" => pipeline::DetectorKind::PomponLab,
+                    _ => return Err(format!("Geçersiz --detector: {} ('yolo' veya 'pompon')", val).into()),
+                };
+            }
+            "--force-nrc" => {
+                force_nrc = true;
             }
             other if other.starts_with('-') => {
                 eprintln!("HATA: Bilinmeyen bayrak: '{}'. Yardım için --help kullanın.", other);
@@ -612,7 +625,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Aktif zaman penceresi: yalnızca kullanıcı açıkça --window verdiyse sınırla; aksi halde tüm videoyu işle
     let active_window = window_arg;
 
-    let output = pipeline::process_video_options(
+    let output = pipeline::process_video_with_detector(
         &video_path,
         &output_dir,
         max_frames,
@@ -620,6 +633,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &scene_cfg,
         render_video,
         active_window,
+        detector_kind,
+        force_nrc,
     )?;
 
     let s = &output.summary;

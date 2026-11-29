@@ -30,6 +30,7 @@ fn glyph(c: char) -> u16 {
         ')' => 0b010_001_001_001_010,
         '_' => 0b000_000_000_000_111,
         '+' => 0b000_010_111_010_000,
+        '=' => 0b000_111_000_111_000,
         '[' => 0b110_100_100_100_110,
         ']' => 0b011_001_001_001_011,
         ' ' => 0b000_000_000_000_000,
@@ -122,7 +123,7 @@ pub fn draw_hud_panel(
     let scale = ((h as f64) / 320.0).round().clamp(2.0, 4.0) as u32;
     let hero_scale = (scale + 2).clamp(4, 6);
 
-    let is_vehicle_hud = rec.kalman_point_3d.z > 1500.0 || rec.nrc_speed_3d_mm_s > 2500.0;
+    let is_vehicle_hud = rec.kalman_point_3d.z > 2000.0 || rec.nrc_speed_3d_mm_s > 2500.0;
 
     // Panel boyutları
     let panel_w = ((w as f64) * 0.52).round().clamp(380.0, 780.0) as u32;
@@ -206,7 +207,12 @@ pub fn draw_hud_panel(
             format!("SPEED: {:.1} KM/H", rec.smoothed_speed_kmh)
         }
     } else {
-        format!("SPEED: {:.0} MM/S", rec.kalman_speed_3d_mm_s)
+        let disp_v = if rec.nrc_weight > 0.0 { rec.nrc_speed_3d_mm_s } else { rec.kalman_speed_3d_mm_s };
+        if disp_v < 100.0 {
+            format!("SPEED: {:.1} MM/S", disp_v)
+        } else {
+            format!("SPEED: {:.0} MM/S", disp_v)
+        }
     };
     draw_text(img, panel_x + 16, cur_y + 4, &speed_text, hero_scale, speed_color);
     cur_y += hero_box_h + 4;
@@ -219,7 +225,8 @@ pub fn draw_hud_panel(
     } else if is_vehicle_hud {
         (rec.smoothed_speed_kmh / 140.0).clamp(0.0, 1.0)
     } else {
-        (rec.kalman_speed_3d_mm_s / 2000.0).clamp(0.0, 1.0)
+        let disp_v = if rec.nrc_weight > 0.0 { rec.nrc_speed_3d_mm_s } else { rec.kalman_speed_3d_mm_s };
+        (disp_v / 500.0).clamp(0.0, 1.0)
     };
     let bar_fill = (max_bar_w * speed_ratio) as u32;
     draw_filled_rect(img, bar_x, cur_y, bar_x + max_bar_w as u32, cur_y + bar_h, Rgb([30, 40, 55]));

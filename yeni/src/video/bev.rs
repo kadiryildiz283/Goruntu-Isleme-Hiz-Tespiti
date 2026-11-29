@@ -28,15 +28,55 @@ pub fn render_bev_frame(
     let card_h = (font_scale * 20 + 20).clamp(52, 90);
 
     let cam_px_x = (w / 2) as f64;
-    let cam_px_y = (h.saturating_sub(card_h + 8)) as f64;
+    let cam_px_y = (h.saturating_sub(card_h + 18)) as f64;
 
-    // Dinamik ölçekleme: Araç modu (Z > 1500mm) vs Masaüstü Top modu (Z <= 1500mm)
-    let is_vehicle_scale = rec.kalman_point_3d.z > 1500.0
-        || bev_trail.iter().any(|&(_, tz)| tz > 1500.0);
-    let (max_z_mm, half_x_mm) = if is_vehicle_scale {
-        (60_000.0, 15_000.0) // 60m ileri derinlik, ±15m yatay alan
+    // Ölçekten bağımsız dinamik BEV aralığı:
+    // - Araç / Otoyol modu (Z > 2000mm): 60m ileri, ±15m yatay (çift şerit koridor)
+    // - Masaüstü mikro mod (Z <= 220mm, |X| <= 85mm): 250mm ileri, ±100mm yatay (video1.mp4)
+    // - Laboratuvar / Orta-Yakın mod (220mm < Z <= 2000mm): 500/1000/1500/2000mm kuantize kademeli
+    let mut peak_z_mm = if rec.detected && !rec.is_out_of_view && rec.kalman_point_3d.z.is_finite() {
+        rec.kalman_point_3d.z.max(0.0)
     } else {
-        (250.0, 100.0) // 250mm ileri derinlik, ±100mm yatay alan
+        0.0
+    };
+    let mut peak_abs_x_mm = if rec.detected && !rec.is_out_of_view && rec.kalman_point_3d.x.is_finite() {
+        rec.kalman_point_3d.x.abs()
+    } else {
+        0.0
+    };
+    for &(tx, tz) in bev_trail {
+        if tz.is_finite() {
+            peak_z_mm = peak_z_mm.max(tz);
+        }
+        if tx.is_finite() {
+            peak_abs_x_mm = peak_abs_x_mm.max(tx.abs());
+        }
+    }
+
+    let is_vehicle_scale = peak_z_mm > 2000.0;
+    let is_tabletop_micro = !is_vehicle_scale && peak_z_mm <= 220.0 && peak_abs_x_mm <= 85.0;
+    let (max_z_mm, half_x_mm, grid_step_mm) = if is_vehicle_scale {
+        (60_000.0, 15_000.0, 10_000.0) // 60m ileri derinlik, ±15m yatay alan
+    } else if is_tabletop_micro {
+        (250.0, 100.0, 50.0) // 250mm ileri derinlik, ±100mm yatay alan
+    } else {
+        let max_z = if peak_z_mm <= 420.0 {
+            500.0
+        } else if peak_z_mm <= 880.0 {
+            1000.0
+        } else if peak_z_mm <= 1350.0 {
+            1500.0
+        } else {
+            2000.0
+        };
+        let step = max_z / 5.0;
+        let fov_half_x = match _camera {
+            Some(cam) if cam.fx > 1.0 => max_z * (cam.width as f64 / (2.0 * cam.fx)),
+            _ => max_z * 0.55,
+        };
+        let raw_half_x = (peak_abs_x_mm * 1.25).max(fov_half_x * 0.72).max(150.0);
+        let half_x = (raw_half_x / 50.0).ceil() * 50.0;
+        (max_z, half_x, step)
     };
 
     let scale_z = (cam_px_y - top_h as f64 - 15.0).max(50.0) / max_z_mm;
@@ -95,9 +135,11 @@ pub fn render_bev_frame(
             }
         }
     } else {
-        // Masaüstü top için 120 mm genişliğinde düz zemin ve kılavuz raylar (±25 mm)
-        let (r_left_px, _) = world_to_pixel(-60.0, 0.0);
-        let (r_right_px, _) = world_to_pixel(60.0, 0.0);
+        // Yakın/Lab ölçeği: Masaüstü veya doğrusal deney düzeneği zemin koridoru ve kılavuz çizgileri
+        let floor_half_x = if is_tabletop_micro { 60.0 } else { half_x_mm * 0.78 };
+        let rail_half_x = if is_tabletop_micro { 25.0 } else { half_x_mm * 0.50 };
+        let (r_left_px, _) = world_to_pixel(-floor_half_x, 0.0);
+        let (r_right_px, _) = world_to_pixel(floor_half_x, 0.0);
         let min_x = r_left_px.max(4) as u32;
         let max_x = (r_right_px.min(w as i32 - 5)) as u32;
 
@@ -106,9 +148,9 @@ pub fn render_bev_frame(
                 img.put_pixel(x, y, color_asphalt);
             }
         }
-        // Ray çizgileri (Track)
-        let (t1_x, _) = world_to_pixel(-25.0, 0.0);
-        let (t2_x, _) = world_to_pixel(25.0, 0.0);
+        // Ray / eksen kılavuz çizgileri
+        let (t1_x, _) = world_to_pixel(-rail_half_x, 0.0);
+        let (t2_x, _) = world_to_pixel(rail_half_x, 0.0);
         for y in (top_h + 2)..(cam_px_y as u32) {
             if t1_x >= 0 && t1_x < w as i32 {
                 img.put_pixel(t1_x as u32, y, Rgb([80, 120, 160]));
@@ -119,14 +161,10 @@ pub fn render_bev_frame(
         }
     }
 
-    // 3. Metrik Izgara Çizgileri ve Derinlik Etiketleri (Her 10M veya 50MM)
-    let grid_steps = if is_vehicle_scale {
-        [10_000.0, 20_000.0, 30_000.0, 40_000.0, 50_000.0, 60_000.0]
-    } else {
-        [50.0, 100.0, 150.0, 200.0, 250.0, 300.0]
-    };
-    for depth_mm in grid_steps {
-        if depth_mm > max_z_mm {
+    // 3. Metrik Izgara Çizgileri ve Derinlik Etiketleri (Dinamik kademeli)
+    for step_idx in 1..=6 {
+        let depth_mm = grid_step_mm * step_idx as f64;
+        if depth_mm > max_z_mm + 1e-6 {
             continue;
         }
         let (_, py) = world_to_pixel(0.0, depth_mm);
@@ -145,11 +183,14 @@ pub fn render_bev_frame(
         }
     }
 
-    // 4. Kamera Görüş Konisi (FOV Frustum: +/- 32.5 derece)
-    let fov_rad = 32.5f64.to_radians();
+    // 4. Kamera Görüş Konisi (Gerçek kamera HFOV veya varsayılan ±32.5 derece)
+    let half_fov_tan = match _camera {
+        Some(cam) if cam.fx > 1.0 => (cam.width as f64 / (2.0 * cam.fx)).clamp(0.25, 1.5),
+        _ => 32.5f64.to_radians().tan(),
+    };
     let max_dist = max_z_mm;
-    let left_x = -max_dist * fov_rad.sin();
-    let right_x = max_dist * fov_rad.sin();
+    let left_x = -max_dist * half_fov_tan;
+    let right_x = max_dist * half_fov_tan;
     let (lx, ly) = world_to_pixel(left_x, max_dist);
     let (rx, ry) = world_to_pixel(right_x, max_dist);
 
@@ -256,10 +297,15 @@ pub fn render_bev_frame(
                         }
                     }
                 }
-                let tag_x = (bx + ball_r + 6).clamp(4, w.saturating_sub(110) as i32) as u32;
+                let tag_x = (bx + ball_r + 6).clamp(4, w.saturating_sub(135) as i32) as u32;
                 let tag_y = (by - 6).clamp(top_h as i32 + 4, h as i32 - card_h as i32 - 14) as u32;
                 draw_text(&mut img, tag_x, tag_y, "TEMAS NOKTASI", font_scale.saturating_sub(1).max(1), color_pink);
-                draw_text(&mut img, tag_x, tag_y + font_scale * 7 + 2, &format!("Z={:.0}MM", bz_mm), font_scale.saturating_sub(1).max(1), color_cyan);
+                let coord_label = if is_tabletop_micro {
+                    format!("Z={:.0}MM", bz_mm)
+                } else {
+                    format!("X:{:+.0} Z:{:.0}MM", bx_mm, bz_mm)
+                };
+                draw_text(&mut img, tag_x, tag_y + font_scale * 7 + 2, &coord_label, font_scale.saturating_sub(1).max(1), color_cyan);
             }
         }
     } else if rec.is_out_of_view {
@@ -329,7 +375,12 @@ pub fn render_bev_frame(
         let line2 = if is_vehicle_scale {
             format!("SPEED  : {:.1}KM/H [{}]", rec.nrc_speed_3d_mm_s * 0.0036, status_label)
         } else {
-            format!("SPEED  : {:.0}MM/S [{}]", rec.kalman_speed_3d_mm_s, status_label)
+            let disp_v = if rec.nrc_weight > 0.0 { rec.nrc_speed_3d_mm_s } else { rec.kalman_speed_3d_mm_s };
+            if disp_v < 100.0 {
+                format!("SPEED  : {:.1}MM/S [{}]", disp_v, status_label)
+            } else {
+                format!("SPEED  : {:.0}MM/S [{}]", disp_v, status_label)
+            }
         };
         draw_text(&mut img, 12, card_y + 8, &line1, font_scale.saturating_sub(1).max(1), color_white);
         draw_text(&mut img, 12, card_y + 8 + font_scale * 7 + 2, &line2, font_scale.saturating_sub(1).max(1), status_color);
@@ -420,5 +471,17 @@ mod tests {
 
         let bev_img = render_bev_frame(&rec, &[], 478, 850, None, None, None);
         assert_eq!(bev_img.dimensions(), (478, 850));
+
+        // Orta-yakın ölçek testi (örn. Z = 658 mm, X = 140 mm laboratuvar düzeneği):
+        // Hedef disk (cyan) ve temas noktası (neon pink) haritanın içine çizilmelidir
+        let mut lab_rec = rec.clone();
+        lab_rec.kalman_point_3d = Point3D { x: 140.0, y: 0.0, z: 658.0 };
+        lab_rec.point_3d = Some(lab_rec.kalman_point_3d);
+        lab_rec.is_stationary = false;
+        lab_rec.kalman_speed_3d_mm_s = 40.2;
+        let cam = PinholeCamera::from_hfov(2160, 646, 69.5).unwrap();
+        let lab_img = render_bev_frame(&lab_rec, &[(100.0, 658.0), (140.0, 658.0)], 640, 646, None, Some(&cam), None);
+        let pink_pixels = lab_img.pixels().filter(|p| p.0 == [255, 30, 180]).count();
+        assert!(pink_pixels >= 20, "Z=658mm hedefi BEV radar içine çizilmelidir, pink_pixels={}", pink_pixels);
     }
 }

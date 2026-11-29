@@ -126,4 +126,26 @@ mod tests {
             );
         }
     }
+
+    // Evrensel ölçekten bağımsız NRC v2 modelinin sıfır hızda tam 0, düşük hızda patlamasız
+    // ve görülmemiş ara ölçeklerde (video1.mp4 140 mm/s) kimlik koruyucu çalıştığını doğrular
+    #[test]
+    fn test_universal_nrc_scale_invariance() {
+        let model = load_default_nrc_model().expect("Varsayılan NRC v2 ONNX yüklenemedi");
+
+        // 1. Tam sıfır hız (v_raw = 0.0): çarpımsal formül gereği delta_v = 0.0 olmalıdır
+        let zero_feats: [f64; 14] = [0.0, 0.658, 0.0, 0.0, 0.0, 0.0003, 0.073, 0.242, 0.56, 0.96, 0.0, 0.0, 20.0, 0.0333];
+        let (dv0, w0) = infer_nrc(&model, &zero_feats).unwrap();
+        assert!(dv0.abs() < 1e-6 && w0 > 0.0, "v_raw=0 iken delta_v=0 olmalı: dv={}", dv0);
+
+        // 2. Düşük hız laboratuvar düzeneği (40 mm/s = 0.040 m/s): eski +0.45 m/s patlaması kesinlikle olmamalı
+        let rig_feats: [f64; 14] = [0.05, 0.658, 0.0399, 94.5, 0.0, 0.0003, 0.073, 0.242, 0.56, 0.96, 0.0005, 0.3, 20.0, 0.0333];
+        let (dv_rig, _) = infer_nrc(&model, &rig_feats).unwrap();
+        assert!(dv_rig.abs() < 0.005, "40 mm/s düzenekte NRC sapması <5 mm/s olmalı: dv={} m/s", dv_rig);
+
+        // 3. Görülmemiş masaüstü ölçeği (video1.mp4, Z=0.187m, v=140 mm/s): kimlik önceliği korunmalı (<%5)
+        let ball_feats: [f64; 14] = [-0.015, 0.187, 0.140, 120.0, 10.0, 0.002, 0.167, 0.105, 0.62, 0.92, 0.001, 1.0, 18.0, 0.0333];
+        let (dv_ball, _) = infer_nrc(&model, &ball_feats).unwrap();
+        assert!(dv_ball.abs() < 0.007, "video1.mp4 sıfır-atış sapması <%5 olmalı: dv={} m/s", dv_ball);
+    }
 }
