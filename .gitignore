@@ -164,3 +164,5 @@ output_frames/
 **/output/
 **/output_frames/
 yeni/forespeed
+Hiz_Tespiti_Final_Videolar/
+*.onnx.bak
