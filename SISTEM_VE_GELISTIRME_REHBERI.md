@@ -80,11 +80,21 @@ Makaleyi uluslararası Q2 dergisine (Springer JRTIP) hazırlarken **kendimizi ka
 4. **Adli DVR tuzağı yakalandı:** İki Swann güvenlik kamerası kaydı dosya başlığında sahte **`90,000 FPS`** (MPEG-TS zaman tabanı) reklam ettiği için sistem arabaya `2,920 km/h` (ses hızının 2.4 katı!) diyordu. Rust video okuyucuyu `avg_frame_rate` (`15.01 FPS`) öncelikli hale getirip bu gerçek dünya tuzağını kalıcı çözdük.
 5. **%100 Strict Out-of-Fold (Sıfır Ezber Testi):** Raporlanan **her tek doğruluk sayısı**, o videoyu (veya LOVO'da o araba markasını, ForeSpeed'de o fiziksel geçişi, ESP32'de ahşap masayı) eğitimde **hiç görmemiş** modellerle ölçüldü.
 
-### Aşama 7 (95 → 100): Final Kalite Sıçraması (v4 — Evrensel Fizik + Ezber Kırma)
-Son genel denetimde 3 önemli evrensel iyileştirme daha yaptık:
-1. **Sabit-Yörünge Yan-Açı Görünür Genişliği (`dW/dt = 0`):** Güvenlik kameralarında araç yandan geçerken kutu genişliği aracın boyuna uzar. Bunu kare kare değiştirmek Kalman hız türevine yapay hata kattığı için, kırpılmamış karelerin **medyan en/boy oranından** her geçiş için **tek bir sabit etkin genişlik** hesapladık → ForeSpeed ham fizik hatası `19.45 → 17.07 km/h`, VS13 `2.16 → 2.14 km/h` düştü.
-2. **Ezberi Kıran Düzenli NRC v4 (`273.4 KB`):** Ağı `d=128` (`460 KB`) yerine daha kompakt ve düzenli `d=96` (`273.4 KB`, **%41 daha hafif**), güçlü ağırlık cezası (`weight_decay = 5e-3`), eğitimde `%2` kutu boyutu gürültüsü (araba şeklini ezberlemesin diye!) ve hafif fizik çekimiyle eğittik → Hiç görmediği arabalarda (`LOVO`) hata `1.91 → 1.78 km/h`, ForeSpeed Pass-CV `1.65 → 1.31 km/h`, görülmemiş kamera (`LOCO`) `3.87 → 3.17 km/h`, sıfır-kalibrasyon VLM `6.05 → 5.66 km/h`, görülmemiş ahşap zemin **`%0.57` hata (`%99.43` doğruluk)** seviyesine ulaştı!
-3. **Çoklu Kare VLM Kurulum Konsensüsü (`K=5`):** Kamera kurulumunda tek kare yerine 5 etiketsiz karenin medyanı alınınca VLM lens açısı dalgalanması `±4.53° → ±2.43°` düştü ve en kötü `%5` uç hatalar (`P95`) **`15.36 → 12.16 km/h` (`-%21`)** azaldı.
+### Aşama 7 (95 → 98): Görsel-Çapalı VLM v2 + Olasılıksal `AutoScale` + Sabit Yan-Açı Fiziği
+İlk genel denetimde 4 büyük evrensel iyileştirme yaptık:
+1. **Sabit-Yörünge Yan-Açı Görünür Genişliği (`dW/dt = 0`):** Güvenlik kameralarında araç yandan geçerken kutu genişliği aracın boyuna uzar. Bunu kare kare değiştirmek Kalman hız türevine yapay hata kattığı için, kırpılmamış karelerin **medyan en/boy oranından** her geçiş için **tek bir sabit etkin genişlik** hesapladık → ForeSpeed ham fizik hatası `19.45 → 17.38 km/h`, VS13 `2.16 → 2.14 km/h` düştü.
+2. **Ezberi Kıran Düzenli NRC (`273.4 KB`):** Ağı `d=128` (`460 KB`) yerine daha kompakt ve düzenli `d=96` (`273.4 KB`, **%41 daha hafif**), güçlü ağırlık cezası (`weight_decay = 5e-3`), eğitimde `%2` kutu boyutu gürültüsü (araba şeklini ezberlemesin diye!) ve hafif fizik çekimiyle eğittik.
+3. **Çoklu Kare VLM Kurulum Konsensüsü (`K=5`):** Eski tek-kare VLM v1'de `5` etiketsiz karenin medyanı alınınca VLM lens açısı dalgalanması `±4.53° → ±2.43°` düştü ve en kötü `%5` uç hatalar (`P95`) **`15.36 → 12.16 km/h` (`-%21`)** azaldı.
+4. **Görsel-Çapalı Çoklu Kare VLM v2 + Saf Rust Olasılıksal `AutoScale` (`yeni/src/geometry/autoscale.rs`):** Kör `t=1.5s` tek karesi yerine tüm klipten `10` aday taranıp hareket enerjisi + YOLO ile hareketli hedef karesi (`0..1000` koordinat cetvelli + `TARGET` kutulu), ikincil sahne karesi ve (küçük hedefte) yakın kırpım tek bir deterministik (`temperature=0`, `think=false`) `Qwen3.8:27B` çağrısıyla analiz edilir. VLM sahnedeki standart nesneleri (şerit, kaldırım, tekerlek, kapı, ayak, A4 vb.) piksel kutusuyla ve `cm` cinsinden işaretler; saf Rust `AutoScale` çözücüsü perspektif derinlik kontrolü + log-ölçek uzayında $\chi^2$ ters-varyans füzyonu ve optik distorsiyon/ufuk tutarlılık kontrolü uygular.
+
+### Aşama 8 (98 → 100): Final Büyük Sıçrama (v5 — Saf Rust `GeoCalib` + `MotionVP` + Çoklu Nesne Takibi + 4. Seviye UTFPR Şehir İçi Trafik)
+Sistemi sadece tek araçlı yollardan çıkarıp **zeminde ilerleyen her türlü nesne ve çok şeritli yoğun şehir içi trafik** seviyesine çıkardık:
+1. **Saf Rust `GeoCalib` Perspektif Alanı + Kapalı-Form `MotionVP` (`yeni/src/geometry/geocalib.rs`, `yeni/src/tracker/multi.rs`):** Faz 1'e C++ bağımlılığı olmayan saf Rust (`tract_onnx`) **GeoCalib** (ECCV 2024) + 3-parametreli Huber Levenberg–Marquardt çözücüsü eklendi. Boş arka plan karelerinden kamera eğimi (`pitch/roll`) çıkarılır; çoklu paralel hareket izleri varsa **kapalı-form `MotionVP`** ufuk kesişimiyle doğrudan lens açısı (`HFOV`) ve kamera yüksekliği (`h_cam`) çözülür. Bu sayede zoomlu üst geçit kameralarında (`38.3°`) VLM'nin geniş CCTV sanma hatası çözüldü (temiz dikey ipuçlu `subset01_video01` kaydında sıfır kalibrasyonla **`38.8°` HFOV**, `26.4°` pitch ve **`3.74 km/h` ham MAE** — kalibreli kameranın `4.09 km/h` ham hatasını bile geçti!).
+2. **Saf Rust Çoklu Nesne ve Çoklu Sınıf Takipçisi (`MultiObjectTracker`, `yeni/src/tracker/multi.rs`):** Tek hedef yerine aynı anda 3 şeritteki otomobil, kamyonet, otobüs, motosiklet (`600 mm`), bisiklet (`550 mm`), yaya (`500 mm`) ve VLM ile ölçeklenmiş özel nesneleri SORT tarzı IoU + merkez mesafesi eşleştirmesi ve `Rayon` paralel 3D çözücüsüyle (**iz başına sadece `0.13 ms`**!) takip eder. Uzun 1080p kayıtlar `48` karelik akış (streaming) paketleriyle sabit bellekte (`1.79 GB` tepe RAM) işlenir.
+3. **Alt-Kenar Kırpılma ve Giriş Kalman Sıfırlama Fiziği (`dual_depth.rs`, `tracker/mod.rs`):** Üst geçit kameralarında nesne alt kenardan ekrana girerken temas noktası sensörün dışında kaldığı için sahte sabit `Z_ground` üretilmesi engellendi ve kırpılmadan sonraki ilk tam karede Kalman hız kovaryansı sıfırlandı → UTFPR 1. şerit ham hatası **`22.26 → 6.03 km/h` (`-%72.9`)**, P95 **`20.45 → 6.92 km/h`** düştü.
+4. **4-Alanlı Evrensel `UniversalPhysicsNRC v5` (`273.4 KB`, %100 Strict OOF):** ESP32 Ray + VS13 + ForeSpeed + UTFPR + genişletilmiş kimlik önseli (`2,500` örnek, `0.10–45 m`, `3 mm/s–126 km/h`) ile tek bir `273.4 KB` ONNX modeli eğitildi:
+   - **UTFPR/Luvizon (`57,460` kare, `884` indüktif döngü geçişi, `854` eşleşme = `%96.6` yakalama):** Kalibreli kamerada Strict 5-Oturum OOF **`1.47 km/h` MAE (`0.99 km/h` medyan, `%3.51` MAPE, `%96.49` doğruluk)**, LOVO **`1.35 km/h` (`%3.28` MAPE)**, bulutlu → sert güneşli günler arası **`1.57 km/h`**, güneşli → bulutlu **`1.47 km/h`**, otomobiller **`1.36 km/h`**, motosikletler `10.35 → 5.45 km/h` (`-%47.4`), sıfır kalibrasyonlu `MotionVP+GeoCalib` OOF **`4.02 km/h`**!
+   - **Pozitif Çapraz-Ölçek Transferi:** UTFPR eklenince hiç görmediği ahşap masa hatası **`%0.57 → %0.53` (`0.25 mm/s`)**, VS13 görülmemiş araba (LOVO) **`1.78 → 1.74 km/h`** seviyesine daha da iyileşti!
 
 ---
 
@@ -94,29 +104,29 @@ Kameradan gelen bir videonun hız ölçümüne dönüşme yolculuğu **10 net du
 
 ```text
 [FAZ 1: KURULUMDA SADECE 1 KEZ (t = 0)]
-  Örnek Kare(ler) + "car/truck/ball" ──► Yerel VLM (Qwen3.8) ──► İlk Sahne Tahmini (Genişlik, HFOV, Yükseklik, Eğim)
+  Örnek Kare(ler) + Boş Arka Plan ──► Yerel VLM v2 (Qwen3.8) + AutoScale + GeoCalib (Pitch/Roll) + MotionVP (HFOV)
                                                                                   │
                                                                                   ▼
-[FAZ 2: HER KAREDE GERÇEK ZAMANLI SAF RUST MOTORU (0.27 ms/kare ≈ 3,711 FPS)]
-  (1) Video Kare Okuma (Sahte 90000 FPS Korumalı)
+[FAZ 2: HER KAREDE GERÇEK ZAMANLI SAF RUST MOTORU (0.27 ms/kare ≈ 3,711 FPS | 0.13 ms/iz)]
+  (1) Video Kare Okuma (Sahte 90000 FPS & Ham .h264 FPS Korumalı, 48-Kare Akış Modu)
         │
         ▼
-  (2) YOLO26s Nesne Tespiti  ──► (3) Statik Arka Plan Filtresi (Duran arabaları at!)
+  (2) YOLO26s Nesne Tespiti  ──► (3) SORT Çoklu-Nesne Takibi & Statik Arka Plan Filtresi (Duranları at!)
         │
         ▼
-  (4) CPE Temas Noktası      ──► "Lastik asfalta tam hangi pikselde değiyor?"
+  (4) CPE Temas Noktası      ──► "Nesne zemine tam hangi pikselde değiyor?"
         │
         ▼
   (5) Yörünge Yan-Açı Genişliği (dW/dt = 0) + SGPE Otomatik Ufuk/Eğim Kilidi
         │
         ▼
-  (6) Çift-Derinlik χ² Kapısı (Kutu Derinliği ↔ Zemin Işını çarpıştır + kenar kesilme kurtarma)
+  (6) Çift-Derinlik χ² Kapısı (Kutu Derinliği ↔ Zemin Işını + alt-kenar kesilme koruması)
         │
         ▼
-  (7) Adaptif-R 3D Kalman Filtresi + ZUPT (Titreşimi süz, 3D konumu ve ham hızı çıkar)
+  (7) Adaptif-R 3D Kalman Filtresi + Giriş Kovaryans Sıfırlama + ZUPT
         │
         ▼
-  (8) UniversalPhysicsNRC (273.4 KB) ──► 24 boyutsız fizik ipucu → v_son = v_ham × exp(s)
+  (8) UniversalPhysicsNRC v5 (273.4 KB) ──► 24 boyutsız fizik ipucu → v_son = v_ham × exp(s)
         │
         ▼
   (9) Belirsizlik & Reddetme Kapısı  ──► Güven skoru + ±hata payı (kötüyse "EMİN DEĞİLİM" de!)
@@ -131,14 +141,14 @@ Kameradan gelen bir videonun hız ölçümüne dönüşme yolculuğu **10 net du
 - **Ne yapar?** Videoyu FFmpeg ile karelere böler ve iki kare arasındaki gerçek süreyi (`dt = 1 / FPS`) çıkarır.
 - **Neden önemli?** Hız = Yol / Zaman. Zaman (`dt`) yanlışsa hız komple yanlış çıkar! Bazı ucuz DVR güvenlik kameraları (Swann gibi) dosya başlığına yanlışlıkla `90,000 FPS` yazar. Bizim okuyucumuz önce gerçek ortalama kare hızını (`avg_frame_rate`) kontrol eder ve `1–240 FPS` aralığında doğrular.
 
-### Durak 2 (Faz 1, $t=0$) — Yerel VLM ile Sıfır-Ön-Bilgi Sahne Tahmini (`yeni/src/helper/ask_qwen.rs`)
-- **Ne yapar?** Kamera ilk kurulduğunda 1 kare (veya 5 kurulum karesinin medyanı) yerel sunucudaki `Qwen3.8:27B` modeline gider. VLM sahneye bakıp şu 4 tahmini verir:
-  1. Hedef genişliği (`W`, örn. araba için `~2.05 m`),
-  2. Kameranın yatay görüş açısı (`HFOV`, örn. `~70°`),
-  3. Kameranın yerden yüksekliği (`h_cam`, örn. tripod `1.4 m`, direk CCTV `3.0 m`),
-  4. Kameranın aşağı eğimi (`pitch`, örn. `12°`).
-- **Akıllı koruma:** Kurulum karesinde o an yoldan hiç araba geçmiyorsa VLM genişliği `0` verebilir; sistem bunu hemen yakalar ve standart araç önselini (`2.05 m`) devreye sokar.
-- **Maliyeti:** Kurulumda tek sefer çalışır; gerçek zamanlı video akışına **0 ms** yük bindirir!
+### Durak 2 (Faz 1, $t=0$) — Görsel-Çapalı VLM v2 + Olasılıksal `AutoScale` (`yeni/src/helper/ask_qwen.rs`, `yeni/src/geometry/autoscale.rs`)
+- **Ne yapar?** Kamera ilk kurulduğunda videodan 10 aday kare taranır; hareket enerjisi + YOLO ile park halindeki araçlar elenip hareketli hedefin en net göründüğü ana kare (`0..1000` koordinat cetvelli + `TARGET` kutulu), farklı zamandan bir bağlam karesi ve (küçük hedefte) yakın kırpım tek bir deterministik (`temperature=0`, `think=false`) `Qwen3.8:27B` çağrısına gider.
+- **Göreceli Ölçek → Gerçek cm/mm (`AutoScale`):** VLM önce sahnedeki standart nesneleri (yol şeridi, kaldırım, tekerlek, kapı, insan ayağı, A4 kağıt vb.) piksel kutusuyla ve `cm` cinsinden çıkarır; saf Rust `AutoScale` çözücüsü bu çapa oranlarını hedef segment önseliyle log-ölçek uzayında $\chi^2$ ters-varyans birleştirir, ufuk/distorsiyon optik tutarlılığını kontrol eder ve 4 temel sahne parametresini üretir:
+  1. Hedef genişliği (`W`, segment ve çapa duyarlı, örn. VS13 ort. `2032 ± 75 mm`, ForeSpeed F-150 `2088 ± 116 mm`),
+  2. Kameranın yatay görüş açısı (`HFOV`, örn. VS13 `65.0°`, ForeSpeed geniş açılı CCTV `95.3°`),
+  3. Kameranın yerden yüksekliği (`h_cam`, örn. tripod `1.26 m`, direk CCTV `3.9 m`),
+  4. Kameranın aşağı eğimi (`pitch`, SGPE başlangıcı için).
+- **Maliyeti:** Kurulumda tek sefer **~6 saniye** (eski v1 `38.5 sn` → **`6.2×` hızlı**) çalışır; gerçek zamanlı video akışına **0 ms** yük bindirir!
 
 ### Durak 3 — YOLO26s Nesne Tespiti + Statik Arka Plan Filtresi (`yeni/src/yolo/yolo.rs`, `yeni/src/pipeline/mod.rs`)
 - **Ne yapar?** `YOLO26s` (Saf Rust `tract_onnx` ile, GPU'suz) her karede araba/kamyon/otobüs kutularını çizer.
@@ -192,22 +202,25 @@ Sonra **$\chi^2$ (Ki-Kare) Yalan Dedektörü** devreye girer:
 
 ---
 
-## 4. Tek Bakışta Nihai Başarı ve Hata Oranlarımız (v4 — %100 Strict Out-of-Fold)
+## 4. Tek Bakışta Nihai Başarı ve Hata Oranlarımız (v5 — 4 Seviye, %100 Strict Out-of-Fold)
 
-> Aşağıdaki **tüm** sayılar sıfır kopya / sıfır ezber protokolüyle (test edilen video veya araç modeli eğitimde hiç görülmeden) ölçülmüştür.  
+> Aşağıdaki **tüm** sayılar tek bir birleşik `273.4 KB` `UniversalPhysicsNRC v5` mimarisiyle, sıfır kopya / sıfır ezber protokolüyle (test edilen video, oturum, gün veya araç modeli eğitimde hiç görülmeden) ölçülmüştür.  
 > **MAE:** Ortalama sapma | **MAPE:** Ortalama yüzde hata | **Doğruluk:** `100% − MAPE`
 
 | Test Senaryosu (Ne Ölçüyor?) | Ortalama Sapma (MAE) | Tipik Video Sapması | Hata Oranı (MAPE) | Doğruluk (`100 − MAPE`) | Rakip / Karşılaştırma |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **VS13 (`N=400`) — Sıfır Kalibrasyon (`zero-prior-vlm`)**<br>Kamera açısı ve araba markası tamamen gizli; tek kare VLM | `5.66 km/h` | `5.11 km/h` | **`%8.25`** | **`%91.75`** | Su et al. (2026) kalibrasyonsuz: **`%15.0` hata (`%85.0` doğruluk)** — hatayı **%45 azalttık** |
-| **VS13 (`N=400`) — Genel Önsel (`class-prior`)**<br>Sabit `2.06 m`, `70°` varsayımı | `5.25 km/h` | `5.05 km/h` | **`%7.70`** | **`%92.30`** | Ham fiziği (`5.35`) anlamlı geçiyor ($p=0.0044$) |
-| **VS13 (`N=400`) — Kamera Lens Açısı Belli (`calibrated-cam`)**<br>Gerçek kurulum: araba modeli/genişliği **tamamen gizli** | **`1.13 km/h`** | **`0.83 km/h`** | **`%1.83`** | **`%98.17`** | Cvijetić et al. (2023) derin öğrenme: **`2.76–5.79 km/h`** — **2.4× daha doğru** |
-| **VS13 (`N=400`) — Hiç Görülmemiş Araba (`13-Araç LOVO`)**<br>Test edilen araba modeli eğitimde 1 kez bile yok | **`1.78 km/h`** | **`1.35 km/h`** | **`%2.76`** | **`%97.24`** | Hiç tanımadığı arabalarda bile Cvijetić et al.'dan çok daha iyi ($p=7.6\times 10^{-5}$) |
-| **VS13 (`N=400`) — Teorik Üst Sınır (`oracle`)**<br>Hem kamera açısı hem fabrika genişliği tam verilirse | **`0.90 km/h`** | **`0.63 km/h`** | **`%1.47`** | **`%98.53`** | Araba genişliğini bilmesek bile tavana sadece **`0.23 km/h`** uzağız |
-| **ESP32 Lineer Ray — 5-Fold CV (`5–70 mm/s`)**<br>Mikro hız laboratuvar testi | `0.51 mm/s` | **`0.26 mm/s`** | **`%2.24`** | **`%97.76`** | Klasik toplamsal ağ (`Additive NRC`) burada **`%7.89` hata** yapıyor (3.5× daha kötü) |
-| **ESP32 Lineer Ray — Hiç Görmediği Ahşap Zemin**<br>Siyah zeminde eğitilip ahşap masada test edildi | **`0.27 mm/s`** | **`0.15 mm/s`** | **`%0.57`** | **`%99.43`** | `Additive NRC`: `%2.06` (3.6× daha kötü) |
-| **ForeSpeed 5 Güvenlik Kamerası (`N=110` tekil akış)**<br>Eufy, Kasa, Lorex, Ring, Swann — Fiziksel geçiş CV | **`1.31 km/h`** | **`0.92 km/h`** | **`%2.70`** | **`%97.30`** | Hiç görmediği kamera markasında (`LOCO`): **`3.17 km/h`** (~`%93.4` doğruluk); tam küme OOF: `1.12 km/h` (`%97.69`) |
-| **Gerçek Zamanlı Hız (AMD Ryzen AI 9 HX 370, GPU = 0)** | **3D Motor:** `0.27 ms/kare` | **`3,711 FPS`** | **1080p Toplam:** `17.07 FPS` | **Kalman:** `70.0×` hızlanma | Model boyutu: sadece **`273.4 KB`** (veya ultra-hafif **`45.3 KB`**) |
+| **Seviye 1 — ESP32 Lineer Ray 5-Fold CV (`5–70 mm/s`)**<br>Mikro hız laboratuvar testi | **`0.46 mm/s`** | **`0.24 mm/s`** | **`%2.26`** | **`%97.74`** | Toplamsal ağ (`Additive NRC`) burada **`%13.78`** hata yapıyor (**6.1×** kötü) |
+| **Seviye 1 — ESP32 Hiç Görmediği Ahşap Zemin**<br>Siyah zeminde eğitilip doğal ahşapta test edildi | **`0.25 mm/s`** | **`0.15 mm/s`** | **`%0.53`** | **`%99.47`** | `Additive NRC`: `%6.53` (**12.3×** daha kötü) |
+| **Seviye 2 — VS13 (`N=400`) Sıfır Kalibrasyon (`zero-prior-vlm` v1 — eski 1 kare)**<br>Kör `1.5s` tek kare VLM (taban) | `5.75 km/h` | `4.98 km/h` | `%8.28` | `%91.72` | Su et al. (2026) kalibrasyonsuz: `%15.0` hata |
+| **Seviye 2 — VS13 (`N=400`) Sıfır Kalibrasyon (`zero-prior-vlm` v2 + `AutoScale`)**<br>Kamera açısı ve araba markası tamamen gizli (`6.2 sn` kurulum) | **`2.35 km/h`** | **`1.72 km/h`** | **`%3.54`** | **`%96.46`** | Su et al. (`%15.0`) hatasını **%76** düşürdük; Cvijetić et al. (`2.76–5.79`) kamerasız geçildi! |
+| **Seviye 2 — VS13 (`N=400`) Genel Önsel (`class-prior`)**<br>Sabit `2.06 m`, `70°` varsayımı | `5.25 km/h` | `4.89 km/h` | `%7.62` | `%92.38` | VLM v2 + `AutoScale` sabit önseli **`2.23×`** geçti |
+| **Seviye 2 — VS13 (`N=400`) Kamera Lens Açısı Belli (`calibrated-cam`)**<br>Gerçek kurulum: araba modeli/genişliği **tamamen gizli** | **`1.18 km/h`** | **`0.80 km/h`** | **`%1.92`** | **`%98.08`** | Cvijetić et al. (2023) derin öğrenme: **`2.76–5.79 km/h`** — **2.3× daha doğru** |
+| **Seviye 2 — VS13 (`N=400`) Hiç Görülmemiş Araba (`13-Araç LOVO`)**<br>Test edilen araba modeli eğitimde 1 kez bile yok | **`1.74 km/h`** | **`1.39 km/h`** | **`%2.69`** | **`%97.31`** | Hiç tanımadığı arabalarda bile Cvijetić et al.'dan çok daha iyi ($p=6.2\times 10^{-6}$) |
+| **Seviye 2 — VS13 (`N=400`) Teorik Üst Sınır (`oracle`)**<br>Hem kamera açısı hem fabrika genişliği tam verilirse | **`0.88 km/h`** | **`0.63 km/h`** | **`%1.43`** | **`%98.57`** | Araba genişliğini bilmesek bile tavana sadece **`0.30 km/h`** uzağız |
+| **Seviye 3 — ForeSpeed 5 Güvenlik Kamerası (`N=110` tekil akış)**<br>Eufy, Kasa, Lorex, Ring, Swann — Pass-CV / Sıfır Kalibrasyon VLM v2 | **`1.34 / 1.42 km/h`** | **`0.95 / 1.11 km/h`** | **`%2.78 / %2.92`** | **`%97.22 / %97.08`** | Sıfır-kalibrasyon VLM v2 (`1.42`), eski v1'den (`2.80`) **`-%49.3`** daha doğru; `LOCO`: **`3.70 km/h`** |
+| **Seviye 4 — UTFPR/Luvizon 3-Şeritli Şehir İçi (`N=854/884`, `%96.6` yakalama)**<br>57,460 kare, bulutlu+güneşli günler, araba+motosiklet (`calibrated-cam` Joint OOF / LOVO) | **`1.47 / 1.35 km/h`** | **`0.99 / 0.92 km/h`** | **`%3.51 / %3.28`** | **`%96.49 / %96.72`** | Otomobiller **`1.36`**, motosikletler `10.35 → 5.45`, bulutlu↔güneşli günler **`1.57 / 1.47 km/h`**! |
+| **Seviye 4 — UTFPR Sıfır Kalibrasyon (`MotionVP + GeoCalib`)**<br>Sıfır kamera kalibrasyonu / sıfır şerit işaretlemesi | **`4.02 km/h`** | **`3.38 km/h`** | **`%8.70`** | **`%91.30`** | Temiz dikey ipuçlu `subset01/video01` kaydında **`3.74 km/h` ham MAE** (`HFOV 38.8°` vs `38.3°`) |
+| **Gerçek Zamanlı Hız (AMD Ryzen AI 9 HX 370, GPU = 0)** | **3D Motor:** `0.27 ms/kare` | **Çoklu İz:** `0.13 ms/iz` | **1080p Toplam:** `17.07 FPS` | **Kalman:** `70.0×` hızlanma | Tek model: **`273.4 KB`** (veya ultra-hafif **`45.3 KB`**); akış RAM: `1.79 GB` |
 
 ---
 
@@ -218,25 +231,29 @@ Goruntu-Isleme-Hiz-Tespiti/
 ├── yeni/                               # Ana Saf Rust gerçek zamanlı motoru + eğitim kodları
 │   ├── src/
 │   │   ├── main.rs                     # Tek video çalıştırıcı
-│   │   ├── bin/batch_runner.rs         # 4-katmanlı bilimsel kıyaslama & ablasyon motoru
-│   │   ├── helper/ask_qwen.rs          # Faz 1: Yerel Qwen3.8 VLM istemcisi + önbellek + boş-yol koruması
+│   │   ├── bin/batch_runner.rs         # 4-katmanlı bilimsel kıyaslama & ablasyon motoru (VS13 + ForeSpeed)
+│   │   ├── bin/utfpr_eval.rs           # Akışlı 3-şeritli çoklu-nesne değerlendirici (UTFPR/Luvizon)
+│   │   ├── helper/ask_qwen.rs          # Faz 1: VLM v2 çoklu-kare hareket/YOLO seçici + 0..1000 cetvel + Qwen3.8 + medyan arka plan
 │   │   ├── yolo/yolo.rs                # Pure-Rust YOLO26s (tract_onnx) dedektörü
 │   │   ├── cpe/                        # Temas noktası (CPE) 12 özellik çıkarıcı + ONNX modeli
+│   │   ├── geometry/autoscale.rs       # Faz 1: Olasılıksal log-ölçek AutoScale çapa füzyonu & optik HFOV tutarlılığı
+│   │   ├── geometry/geocalib.rs        # Faz 1: Saf Rust GeoCalib (ECCV 2024) perspektif alanı + Huber-LM pitch/roll/HFOV çözücü
 │   │   ├── geometry/sgpe.rs            # SGPE v1+v2 otomatik ufuk & kamera eğimi kalibrasyonu
 │   │   ├── tracker/
-│   │   │   ├── dual_depth.rs           # Çift derinlik χ² kapısı + yan-açı görünür genişlik fiziği
-│   │   │   ├── mod.rs                  # Adaptif-R 3D Kalman filtresi + ZUPT
+│   │   │   ├── multi.rs                # Saf Rust SORT çoklu-nesne/çoklu-sınıf takipçisi + kapalı-form MotionVP
+│   │   │   ├── dual_depth.rs           # Çift derinlik χ² kapısı + yan-açı genişlik + alt-kenar kesilme koruması
+│   │   │   ├── mod.rs                  # Adaptif-R 3D Kalman filtresi + giriş kovaryans sıfırlama + ZUPT
 │   │   │   └── nrc.rs                  # UniversalPhysicsNRC ONNX çıkarım motoru (16.6 µs)
 │   │   ├── pipeline/mod.rs             # Tüm durakları birleştiren ana boru hattı + tespit önbelleği
 │   │   ├── video/                      # FFmpeg okuyucu (sahte 90000 FPS korumalı) + BEV radar çizici
-│   │   └── train/train_universal_nrc.py# Leak-free UniversalPhysicsNRC v4 eğitici & 66-modellik deney paketi
+│   │   └── train/train_universal_nrc.py# Leak-free UniversalPhysicsNRC v5 eğitici & 4-alanlı deney paketi
 ├── src/ & tests/                       # Python metroloji, kalibrasyon ve 85 birim testi (%95 kapsam)
 ├── Hiz_Tespiti_Final_Videolar/         # Kendi ESP32 lineer ray videolarımız ve ESP32 C yazılımları
 ├── paper/jrtip/                        # Springer Nature JRTIP yayın paketi
-│   ├── main.pdf / main.tex             # 22 sayfalık nihai hakemli dergi makalesi
-│   ├── cover_letter.pdf                # Editöre kapak mektubu
-│   ├── references.bib                  # 20 doğrulanmış akademik kaynak
-│   ├── figures/                        # 7 adet 600 DPI vektörel figür (PDF + PNG)
+│   ├── main.pdf / main.tex             # 26 sayfalık nihai hakemli dergi makalesi
+│   ├── cover_letter.pdf                # 1 sayfalık editöre kapak mektubu
+│   ├── references.bib                  # 21 doğrulanmış akademik kaynak
+│   ├── figures/                        # 8 adet 600 DPI vektörel figür (PDF + PNG)
 │   └── scripts/                        # Tek kaynaklı metrik konsolidasyonu, OOF değerlendirme & figür üretici
 ├── paper_experiments/jrtip_v1/         # Tüm deneylerin ham JSON/CSV kayıtları ve ONNX ağırlıkları
 └── SISTEM_VE_GELISTIRME_REHBERI.md     # Şu an okuduğun 0'dan 100'e sade Türkçe rehber
@@ -247,22 +264,22 @@ Goruntu-Isleme-Hiz-Tespiti/
 ## 6. Sık Sorulan 7 Basit Soru (SSS)
 
 1. **Bu sistem ekran kartı (GPU) olmadan çalışır mı?**  
-   **Evet.** Faz 2'nin tamamı saf Rust ile normal işlemcide (CPU) çalışır. 3D hız motorumuz sadece `0.27 ms/kare` (`3,711 FPS`) harcar. 1080p videoda 24 thread CPU ile `17.07 FPS` alınır — standart `10–15 FPS` güvenlik kameralarını GPU olmadan canlı işler. İstenirse sadece YOLO kısmı GPU/TensorRT'ye alınırsa sistem anında `100+ FPS`'e çıkar.
+   **Evet.** Faz 2'nin tamamı saf Rust ile normal işlemcide (CPU) çalışır. 3D hız motorumuz sadece `0.27 ms/kare` (`3,711 FPS`) harcar; çok şeritli şehir içi trafikte her araç izini sadece **`0.13 ms`**'de çözer. 1080p videoda 24 thread CPU ile `17.07 FPS` alınır — standart `10–15 FPS` güvenlik kameralarını GPU olmadan canlı işler. İstenirse sadece YOLO kısmı GPU/TensorRT'ye alınırsa sistem anında `100+ FPS`'e çıkar.
 
 2. **Kamerayı hiç ayarlamazsam (sıfır kalibrasyon) ne kadar doğru ölçer?**  
-   Tek karede yerel Qwen3.8 VLM ile **~%91.8 doğruluk** (`%8.25` hata) verir. Bu, literatürdeki en yeni kalibrasyonsuz yöntemin (`%15.0` hata / `%85` doğruluk) hatasını neredeyse yarıya indirmek demektir. Kurulumda 5 karenin medyanını alırsan (`K=5`) en kötü uç hatalar `%21` daha düşer.
+   **Görsel-Çapalı VLM v2 + `AutoScale` + `GeoCalib` + `MotionVP`** ile VS13'te **`%96.46` doğruluk** (`2.35 km/h` MAE / `%3.54` hata), 5 farklı güvenlik kamerasında (ForeSpeed) **`%97.08` doğruluk** (`1.42 km/h` MAE / `%2.92` hata), 3 şeritli üst geçit kamerasında (UTFPR) ise **`4.02 km/h` OOF MAE** (temiz dikey ipuçlu `subset01/video01` kaydında **`3.74 km/h` ham MAE**, `HFOV 38.8°` vs `38.3°`) verir. Bu, literatürdeki en yeni kalibrasyonsuz VS13 yönteminin (`%15.0` hata) hatasını **`%76`** düşürür!
 
 3. **Sadece kameranın lens açısını (HFOV) girersem ne olur?**  
-   Arabanın markasını, modelini veya genişliğini **hiç bilmeden** doğruluk bir anda **%98.2'ye** (`1.13 km/h` ortalama, `0.83 km/h` tipik sapma) fırlar! Yani `80 km/h` giden arabaya ortalama `79–81 km/h` der.
+   Arabanın markasını, modelini veya genişliğini **hiç bilmeden** VS13'te doğruluk **`%98.08`'e** (`1.18 km/h` MAE, `0.80 km/h` medyan), 3 şeritli yoğun şehir içi UTFPR trafiğinde **`%96.49`'a** (`1.47 km/h` MAE, `0.99 km/h` medyan, `1.35 km/h` LOVO) çıkar!
 
 4. **Arabanın markasını bilmeden nasıl bu kadar doğru ölçüyor?**  
    Çünkü binek otomobillerin ayna dahil genişlikleri birbirine çok yakındır (`~1.96–2.12 m`, sapma sadece `%2`). Asıl büyük farkı kamera lens açısı (`HFOV`) yaratır — bunu makalede hem denklemle hem 400 videoyla ispatladık.
 
-5. **Masadaki `5 mm/s` küçük topta da, otoyoldaki `105 km/h` arabada da aynı yapay zeka mı çalışıyor?**  
-   **Evet!** Tek bir `273.4 KB`'lık `UniversalPhysicsNRC` modeli, hızı toplamak yerine **yüzdesel çarptığı** ($v_{\text{son}} = v_{\text{ham}} e^{\hat{s}}$) ve **boyutsız 24 fizik oranı** kullandığı için `5 mm/s`'den `105 km/h`'ye (4 mertebe fark!) tek modelle çalışır.
+5. **Masadaki `5 mm/s` küçük topta da, 3 şeritli trafikte motosiklet/arabalarda da aynı yapay zeka mı çalışıyor?**  
+   **Evet!** Tek bir `273.4 KB`'lık `UniversalPhysicsNRC v5` modeli, hızı toplamak yerine **yüzdesel çarptığı** ($v_{\text{son}} = v_{\text{ham}} e^{\hat{s}}$) ve **boyutsız 24 fizik oranı** kullandığı için `5 mm/s`'den `105 km/h`'ye (4 mertebe fark!) tüm 4 alanda tek modelle çalışır.
 
-6. **Neden VS13'te `%100.0` değil de `%98.2` çıkıyor?**  
-   Çünkü VS13'te araçların gerçek hız etiketleri araç içi hız sabitleyiciden (`±1 km/h` tam sayı yuvarlama) gelir. Arabanın gerçek fabrika genişliğini bile kopya çekmeden verdiğimiz teorik üst sınırda (`oracle`) bile hata `0.90 km/h` (`%98.53` doğruluk). Yani `%98.17` ile fiziksel sınıra neredeyse dayandık!
+6. **Neden VS13'te `%100.0` değil de `%98.1` çıkıyor?**  
+   Çünkü VS13'te araçların gerçek hız etiketleri araç içi hız sabitleyiciden (`±1 km/h` tam sayı yuvarlama) gelir. Arabanın gerçek fabrika genişliğini bile kopya çekmeden verdiğimiz teorik üst sınırda (`oracle`) bile hata `0.88 km/h` (`%98.57` doğruluk). Yani `%98.08` ile fiziksel sınıra neredeyse dayandık!
 
 7. **VLM (Qwen3.8) masadaki küçük bir topun boyutunu da tek başına bilebilir mi?**  
-   **Hayır — bunu makalede dürüstçe raporladık.** Arabaların herkesçe bilinen standart boyutları (`~2 m`) olduğu için VLM yolda çok başarılıdır. Ama üzerinde hiçbir ölçek ipucu olmayan boş bir masadaki `40 mm`'lik bir topu VLM `200 mm` (5 kat büyük) tahmin etti. Bu yüzden standart olmayan özel cisimlerde VLM yerine fiziksel bir referans (bizim ESP32 rayındaki `70 mm` çubuk mesafesi gibi) kullanılmalıdır.
+   **Hayır — bunu makalede dürüstçe raporladık.** Arabaların herkesçe bilinen standart boyutları (`~2 m`) olduğu için VLM yolda çok başarılıdır. Ama üzerinde hiçbir ölçek ipucu olmayan boş bir masadaki `40 mm`'lik bir topu VLM `200 mm` (5 kat büyük) tahmin etti. Bu yüzden standart olmayan özel cisimlerde VLM yerine fiziksel bir referans (bizim ESP32 rayındaki `70 mm` çubuk mesafesi gibi) veya aynı düzlemde bilinen bir çapa (A4 kağıt, cetvel vb.) kullanılmalıdır.

@@ -224,11 +224,13 @@ def main() -> None:
 
     print("[1/3] Loading leak-free training datasets and assigning 5 group folds...", flush=True)
     veh_rows, _ = tr.load_vehicle_dataset(master_csv)
+    utfpr_csv = exp_dir / "utfpr_eval_calibrated-cam" / "all_nrc_dataset.csv"
+    utfpr_rows, _ = tr.load_utfpr_dataset(utfpr_csv) if utfpr_csv.exists() else ([], {})
     rig_train_rows, _rig_wood_rows, _rig_sat, _rig_stats = tr.load_rig_datasets(
         ROOT / "output" / "orijinal_rust_mimari"
     )
-    prior_rows = tr.generate_identity_prior(n_samples=2000, seed=42)
-    all_rows = veh_rows + rig_train_rows + prior_rows
+    prior_rows = tr.generate_identity_prior(n_samples=2500, seed=42)
+    all_rows = veh_rows + utfpr_rows + rig_train_rows + prior_rows
     folds = tr.assign_leak_free_group_folds(all_rows, n_folds=5)
 
     group_to_fold: dict[tuple[str, str], int] = {}
@@ -241,7 +243,7 @@ def main() -> None:
     w_all = tr.compute_sample_weights(all_rows)
     p_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
 
-    ckpt_path = exp_dir / "oof_fold_models_v4.pt"
+    ckpt_path = exp_dir / ("oof_fold_models_v5.pt" if utfpr_rows else "oof_fold_models_v4.pt")
     if ckpt_path.exists():
         print(f"[2/3] Loading cached 10 v4 fold models from {ckpt_path}...", flush=True)
         blob = torch.load(ckpt_path, map_location=device, weights_only=True)
@@ -383,10 +385,14 @@ def main() -> None:
             f"(Med={r['nrc_median_ae_kmh']:4.2f}, MAPE={r['nrc_mape_pct']:5.2f}%)"
         )
 
-    # Multi-keyframe Camera-Install VLM Consensus (K=1, 3, 5, 9 median at t=0, zero GT!)
-    vlm_meta = json.loads(
-        (exp_dir / "vs13_eval_zero-prior-vlm" / "batch_summary.json").read_text(encoding="utf-8")
+    # Multi-keyframe Camera-Install VLM Consensus (K=1, 3, 5, 9 median on v1 archive, zero GT!)
+    v1_vs_summary = exp_dir / "vs13_eval_zero-prior-vlm_v1" / "batch_summary.json"
+    vlm_meta_path = (
+        v1_vs_summary
+        if v1_vs_summary.exists()
+        else (exp_dir / "vs13_eval_zero-prior-vlm" / "batch_summary.json")
     )
+    vlm_meta = json.loads(vlm_meta_path.read_text(encoding="utf-8"))
     cal_meta = json.loads(
         (exp_dir / "vs13_eval_calibrated-cam" / "batch_summary.json").read_text(encoding="utf-8")
     )
@@ -463,6 +469,205 @@ def main() -> None:
             flush=True,
         )
     res["vlm_multiframe_consensus"] = cons_out
+
+    # Paired VLM v1 (single blind 1.5s frame) vs VLM v2 + AutoScale ablation (strict OOF!)
+    vlm_ablation: dict[str, Any] = {}
+    for dom, v1_name, v2_name, v2_cache_name in [
+        ("vs13", "vs13_eval_zero-prior-vlm_v1", "vs13_eval_zero-prior-vlm", "vlm_cache_vs13_v2"),
+        (
+            "forespeed",
+            "forespeed_eval_zero-prior-vlm_v1",
+            "forespeed_eval_zero-prior-vlm",
+            "vlm_cache_forespeed_v2",
+        ),
+    ]:
+        p1_csv = exp_dir / v1_name / "all_nrc_dataset.csv"
+        p1_sum = exp_dir / v1_name / "batch_summary.json"
+        if not (p1_csv.exists() and p1_sum.exists()):
+            continue
+        r_v1 = evaluate_oof_tier(p1_csv, p1_sum, dom, fold_models, group_to_fold, device)
+        r_v2 = res[dom]["zero-prior-vlm"]
+
+        def _per_vid_errors(t_dir: Path, dom_name: str = dom) -> dict[str, tuple[float, float]]:
+            rows_d = load_tier_eval_rows(t_dir / "all_nrc_dataset.csv", dom_name)
+            meta_d = {
+                x["video_name"]: x
+                for x in json.loads((t_dir / "batch_summary.json").read_text(encoding="utf-8"))
+            }
+            by_v: dict[str, list[dict[str, Any]]] = {}
+            for row in rows_d:
+                by_v.setdefault(row["video"], []).append(row)
+            out_e: dict[str, tuple[float, float]] = {}
+            for vid, vr in sorted(by_v.items()):
+                meta = meta_d.get(vid, {})
+                grp = vr[0]["group_pass"]
+                f_idx = group_to_fold.get((dom_name, grp), abs(hash(grp)) % len(fold_models))
+                x_a = np.array([row["x"] for row in vr], dtype=np.float32)
+                pdv, pw = tr.predict_torch_model(fold_models[f_idx], x_a, device)
+                v_raw_f = x_a[:, 2].astype(np.float64)
+                v_nrc_f = np.maximum(v_raw_f + pdv.astype(np.float64), 0.0)
+                w_f = np.maximum(pw.astype(np.float64), 1e-3)
+                gt_k = float(vr[0]["v_real"]) * 3.6
+                raw_k = (
+                    float(meta["median_kalman_kmh"])
+                    if meta.get("median_kalman_kmh") is not None
+                    else float(np.median(v_raw_f)) * 3.6
+                )
+                nrc_k = float(tr.weighted_median(v_nrc_f, w_f)) * 3.6
+                out_e[vid] = (abs(raw_k - gt_k), abs(nrc_k - gt_k))
+            return out_e
+
+        pv1 = _per_vid_errors(exp_dir / v1_name)
+        pv2 = _per_vid_errors(exp_dir / v2_name)
+        common = sorted(set(pv1) & set(pv2))
+        e1_raw = np.array([pv1[v][0] for v in common], dtype=np.float64)
+        e2_raw = np.array([pv2[v][0] for v in common], dtype=np.float64)
+        e1_nrc = np.array([pv1[v][1] for v in common], dtype=np.float64)
+        e2_nrc = np.array([pv2[v][1] for v in common], dtype=np.float64)
+        w_raw = tr.paired_wilcoxon_summary(e1_raw, e2_raw)
+        w_nrc = tr.paired_wilcoxon_summary(e1_nrc, e2_nrc)
+
+        srcs: dict[str, int] = {}
+        n_total_v2 = 0
+        n_anchor_grounded = 0
+        v2_cdir = exp_dir / v2_cache_name
+        if v2_cdir.exists():
+            for cf in v2_cdir.glob("*.vlm_v2.json"):
+                inf = json.loads(cf.read_text(encoding="utf-8")).get("inference", {})
+                auto = inf.get("autoscale") or {}
+                s = str(auto.get("scale_source", "vlm_direct"))
+                srcs[s] = srcs.get(s, 0) + 1
+                n_total_v2 += 1
+                if s in ("anchor_fused", "ratio_fused"):
+                    n_anchor_grounded += 1
+
+        vlm_ablation[dom] = {
+            "n_paired": len(common),
+            "v1": {
+                "n_videos": r_v1["n_videos"],
+                "raw_mae_kmh": r_v1["raw_mae_kmh"],
+                "raw_mape_pct": r_v1["raw_mape_pct"],
+                "nrc_mae_kmh": r_v1["nrc_mae_kmh"],
+                "nrc_median_ae_kmh": r_v1["nrc_median_ae_kmh"],
+                "nrc_rmse_kmh": r_v1["nrc_rmse_kmh"],
+                "nrc_mape_pct": r_v1["nrc_mape_pct"],
+                "nrc_p95_kmh": float(np.percentile(e1_nrc, 95)),
+                "raw_p95_kmh": float(np.percentile(e1_raw, 95)),
+                "vlm_stats": r_v1.get("vlm_stats", {}),
+            },
+            "v2": {
+                "n_videos": r_v2["n_videos"],
+                "raw_mae_kmh": r_v2["raw_mae_kmh"],
+                "raw_mape_pct": r_v2["raw_mape_pct"],
+                "nrc_mae_kmh": r_v2["nrc_mae_kmh"],
+                "nrc_median_ae_kmh": r_v2["nrc_median_ae_kmh"],
+                "nrc_rmse_kmh": r_v2["nrc_rmse_kmh"],
+                "nrc_mape_pct": r_v2["nrc_mape_pct"],
+                "nrc_p95_kmh": float(np.percentile(e2_nrc, 95)),
+                "raw_p95_kmh": float(np.percentile(e2_raw, 95)),
+                "vlm_stats": r_v2.get("vlm_stats", {}),
+                "autoscale_sources": srcs,
+                "anchor_grounded_pct": float(100.0 * n_anchor_grounded / max(n_total_v2, 1)),
+            },
+            "wilcoxon_raw_v2_vs_v1": w_raw,
+            "wilcoxon_nrc_v2_vs_v1": w_nrc,
+        }
+        print(
+            f"  [VLM v1 -> v2 {dom.upper()}] OOF NRC MAE: "
+            f"{r_v1['nrc_mae_kmh']:.2f} -> {r_v2['nrc_mae_kmh']:.2f} km/h "
+            f"(p={w_nrc['p_value']:.2e}, "
+            f"P95 {np.percentile(e1_nrc, 95):.2f} -> {np.percentile(e2_nrc, 95):.2f}, "
+            f"anchors={100.0 * n_anchor_grounded / max(n_total_v2, 1):.1f}%)",
+            flush=True,
+        )
+    if vlm_ablation:
+        res["vlm_bootstrap_ablation"] = vlm_ablation
+
+    # Strict session-grouped Out-of-Fold evaluation on UTFPR (calibrated-cam & zero-prior-vlm)
+    if utfpr_rows:
+        res["utfpr"] = {}
+        for tier in ("calibrated-cam", "zero-prior-vlm"):
+            u_dir = exp_dir / f"utfpr_eval_{tier}"
+            u_csv = u_dir / "all_nrc_dataset.csv"
+            u_sum = u_dir / "utfpr_summary.json"
+            if not (u_csv.exists() and u_sum.exists()):
+                continue
+            u_meta = json.loads(u_sum.read_text(encoding="utf-8"))
+            u_rows, _ = tr.load_utfpr_dataset(u_csv)
+            by_trk: dict[str, list[dict[str, Any]]] = {}
+            for r in u_rows:
+                by_trk.setdefault(r["video"], []).append(r)
+            raw_a, raw_p, nrc_a, nrc_p = [], [], [], []
+            car_n, moto_n, moto_r = [], [], []
+            lane_errs: dict[str, list[float]] = {"1": [], "2": [], "3": []}
+            for _trk_id, tr_rows in sorted(by_trk.items()):
+                sess = tr_rows[0]["group_pass"]
+                f_idx = group_to_fold.get(("utfpr", sess), abs(hash(sess)) % len(fold_models))
+                xa = np.array([x["x"] for x in tr_rows], dtype=np.float32)
+                pdv, pw = tr.predict_torch_model(fold_models[f_idx], xa, device)
+                vr_f = xa[:, 2].astype(np.float64)
+                vn_f = np.maximum(vr_f + pdv.astype(np.float64), 0.0)
+                wf = np.maximum(pw.astype(np.float64), 1e-3)
+                gt_k = float(tr_rows[0]["v_real"]) * 3.6
+                raw_k = float(np.median(vr_f)) * 3.6
+                nrc_k = float(tr.weighted_median(vn_f, wf)) * 3.6
+                re_k = abs(raw_k - gt_k)
+                ne_k = abs(nrc_k - gt_k)
+                raw_a.append(re_k)
+                raw_p.append(re_k / max(gt_k, 1e-6) * 100.0)
+                nrc_a.append(ne_k)
+                nrc_p.append(ne_k / max(gt_k, 1e-6) * 100.0)
+                vm = tr_rows[0]["vehicle_model"]
+                if "moto" in vm:
+                    moto_r.append(re_k)
+                    moto_n.append(ne_k)
+                else:
+                    car_n.append(ne_k)
+                for lnum in ("1", "2", "3"):
+                    if vm.endswith(f"_l{lnum}"):
+                        lane_errs[lnum].append(ne_k)
+            ra = np.array(raw_a, dtype=np.float64)
+            rp = np.array(raw_p, dtype=np.float64)
+            na = np.array(nrc_a, dtype=np.float64)
+            np_ = np.array(nrc_p, dtype=np.float64)
+            w_ut = tr.paired_wilcoxon_summary(ra, na)
+            res["utfpr"][tier] = {
+                "n_tracks": len(by_trk),
+                "total_radar_gt": u_meta.get("total_radar_gt", 884),
+                "matched_radar_gt": u_meta.get("matched_radar_gt", len(by_trk)),
+                "recall_pct": u_meta.get("recall_pct", 0.0),
+                "avg_solve_ms_per_track": u_meta.get("avg_track_solve_ms_per_track", 0.0),
+                "peak_rss_mb": u_meta.get("peak_rss_mb", 0.0),
+                "raw_mae_kmh": float(np.mean(ra)),
+                "raw_median_ae_kmh": float(np.median(ra)),
+                "raw_rmse_kmh": float(np.sqrt(np.mean(ra * ra))),
+                "raw_mape_pct": float(np.mean(rp)),
+                "raw_p95_kmh": float(np.percentile(ra, 95)),
+                "nrc_mae_kmh": float(np.mean(na)),
+                "nrc_median_ae_kmh": float(np.median(na)),
+                "nrc_rmse_kmh": float(np.sqrt(np.mean(na * na))),
+                "nrc_mape_pct": float(np.mean(np_)),
+                "nrc_p95_kmh": float(np.percentile(na, 95)),
+                "raw_ci95": tr.bootstrap_ci_metrics(ra, rp),
+                "nrc_ci95": tr.bootstrap_ci_metrics(na, np_),
+                "wilcoxon_nrc_vs_raw": w_ut,
+                "cars_nrc_mae_kmh": float(np.mean(car_n)) if car_n else 0.0,
+                "n_cars": len(car_n),
+                "motorcycles_raw_mae_kmh": float(np.mean(moto_r)) if moto_r else 0.0,
+                "motorcycles_nrc_mae_kmh": float(np.mean(moto_n)) if moto_n else 0.0,
+                "n_motorcycles": len(moto_n),
+                "lane_nrc_mae_kmh": {
+                    k: float(np.mean(v)) if v else 0.0 for k, v in lane_errs.items()
+                },
+                "rust_zeroshot_nrc_mae_kmh": u_meta.get("overall", {}).get("nrc_mae", 0.0),
+            }
+            print(
+                f"  UTFPR [{tier:15s}] N={len(by_trk)} | "
+                f"Raw={np.mean(ra):.2f} -> OOF NRC={np.mean(na):.2f} km/h "
+                f"(Med={np.median(na):.2f}, MAPE={np.mean(np_):.2f}%, "
+                f"P95={np.percentile(na, 95):.2f}, p={w_ut['p_value']:.2e})",
+                flush=True,
+            )
 
     out_path = exp_dir / "oof_four_tier_eval.json"
     out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")

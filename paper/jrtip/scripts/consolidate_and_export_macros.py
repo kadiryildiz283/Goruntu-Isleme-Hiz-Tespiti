@@ -428,12 +428,112 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
             add(f"{cpfx}Max", fmt(c.get("max_kmh"), 2))
             add(f"{cpfx}Mape", fmt(c.get("mape_pct"), 2))
 
+    # Paired VLM v1 (single-frame) vs VLM v2 + Visual-Anchor AutoScale ablation
+    va = fm.get("vlm_bootstrap_ablation", {})
+    if "vs13" in va:
+        a = va["vs13"]
+        v1, v2 = a["v1"], a["v2"]
+        add("vsVlmVoneRawMae", fmt(v1.get("raw_mae_kmh"), 2))
+        add("vsVlmVoneNrcMae", fmt(v1.get("nrc_mae_kmh"), 2))
+        add("vsVlmVoneMape", fmt(v1.get("nrc_mape_pct"), 2))
+        add("vsVlmVonePninetyfive", fmt(v1.get("nrc_p95_kmh"), 2))
+        add("vsVlmVtwoPninetyfive", fmt(v2.get("nrc_p95_kmh"), 2))
+        add(
+            "vsVlmVoneLatSec",
+            fmt(v1.get("vlm_stats", {}).get("latency_median_ms", 0.0) / 1000.0, 1),
+        )
+        add("vsVlmVoneHfovMean", fmt(v1.get("vlm_stats", {}).get("hfov_mean_deg"), 1))
+        add("vsVlmVoneHfovStd", fmt(v1.get("vlm_stats", {}).get("hfov_std_deg"), 2))
+        add("vsVlmAnchorPct", fmt(v2.get("anchor_grounded_pct"), 1))
+        add("vsVlmWidthStd", fmt(v2.get("vlm_stats", {}).get("width_std_mm"), 0))
+        add("vsVlmUpgradePval", fmt_pval(a.get("wilcoxon_nrc_v2_vs_v1", {}).get("p_value")))
+    if "forespeed" in va:
+        a = va["forespeed"]
+        v1, v2 = a["v1"], a["v2"]
+        add("fsVlmVoneRawMae", fmt(v1.get("raw_mae_kmh"), 2))
+        add("fsVlmVoneNrcMae", fmt(v1.get("nrc_mae_kmh"), 2))
+        add("fsVlmVoneMape", fmt(v1.get("nrc_mape_pct"), 2))
+        add("fsVlmVtwoMape", fmt(v2.get("nrc_mape_pct"), 2))
+        add("fsVlmVonePninetyfive", fmt(v1.get("nrc_p95_kmh"), 2))
+        add("fsVlmVtwoPninetyfive", fmt(v2.get("nrc_p95_kmh"), 2))
+        add(
+            "fsVlmVoneLatSec",
+            fmt(v1.get("vlm_stats", {}).get("latency_median_ms", 0.0) / 1000.0, 1),
+        )
+        add(
+            "fsVlmVtwoLatSec",
+            fmt(v2.get("vlm_stats", {}).get("latency_median_ms", 0.0) / 1000.0, 1),
+        )
+        add("fsVlmVoneHfovMean", fmt(v1.get("vlm_stats", {}).get("hfov_mean_deg"), 1))
+        add("fsVlmVtwoHfovMean", fmt(v2.get("vlm_stats", {}).get("hfov_mean_deg"), 1))
+        add("fsVlmVtwoHfovStd", fmt(v2.get("vlm_stats", {}).get("hfov_std_deg"), 1))
+        add("fsVlmAnchorPct", fmt(v2.get("anchor_grounded_pct"), 1))
+        add("fsVlmUpgradePval", fmt_pval(a.get("wilcoxon_nrc_v2_vs_v1", {}).get("p_value")))
+
     # Python vs Rust benchmark
     pvr = fm.get("python_vs_rust", {})
     if pvr:
         add("pyKalmanUs", fmt(pvr.get("python_kalman_us_per_frame"), 2))
         add("rsKalmanUs", fmt(pvr.get("rust_kalman_us_per_frame"), 2))
         add("pyVsRsSpeedup", fmt(pvr.get("speedup_factor"), 1))
+
+    # Level 4: UTFPR / Luvizon Multi-Lane Multi-Class Urban Traffic macros
+    ut = fm.get("utfpr_summary", {})
+    if ut:
+        cal = ut.get("calibrated_cam", {})
+        vlm = ut.get("zero_prior_vlm", {})
+        prot = ut.get("protocols", {})
+        if cal:
+            add("utfprN", str(cal.get("n_tracks", 854)))
+            add("utfprGtTotal", str(cal.get("total_radar_gt", 884)))
+            add("utfprRecallPct", fmt(cal.get("recall_pct"), 1))
+            add("utfprSolveMs", fmt(cal.get("avg_solve_ms_per_track"), 2))
+            add("utfprCalRawMae", fmt(cal.get("raw_mae_kmh"), 2))
+            add("utfprCalRawMed", fmt(cal.get("raw_median_ae_kmh"), 2))
+            add("utfprCalRawMape", fmt(cal.get("raw_mape_pct"), 2))
+            add("utfprCalRawPninetyfive", fmt(cal.get("raw_p95_kmh"), 2))
+            add("utfprCalNrcMae", fmt(cal.get("nrc_mae_kmh"), 2))
+            add("utfprCalNrcMed", fmt(cal.get("nrc_median_ae_kmh"), 2))
+            add("utfprCalNrcRmse", fmt(cal.get("nrc_rmse_kmh"), 2))
+            add("utfprCalNrcMape", fmt(cal.get("nrc_mape_pct"), 2))
+            add("utfprCalNrcPninetyfive", fmt(cal.get("nrc_p95_kmh"), 2))
+            add("utfprCalPval", fmt_pval(cal.get("wilcoxon_nrc_vs_raw", {}).get("p_value")))
+            add(
+                "utfprCalPctImproved",
+                fmt(cal.get("wilcoxon_nrc_vs_raw", {}).get("pct_improved"), 1),
+            )
+            add("utfprCarsN", str(cal.get("n_cars", 832)))
+            add("utfprCarsNrcMae", fmt(cal.get("cars_nrc_mae_kmh"), 2))
+            add("utfprMotosN", str(cal.get("n_motorcycles", 22)))
+            add("utfprMotosRawMae", fmt(cal.get("motorcycles_raw_mae_kmh"), 2))
+            add("utfprMotosNrcMae", fmt(cal.get("motorcycles_nrc_mae_kmh"), 2))
+            ln = cal.get("lane_nrc_mae_kmh", {})
+            add("utfprLaneOneMae", fmt(ln.get("1"), 2))
+            add("utfprLaneTwoMae", fmt(ln.get("2"), 2))
+            add("utfprLaneThreeMae", fmt(ln.get("3"), 2))
+            ci = cal.get("nrc_ci95", {}).get("mae_ci95", [None, None])
+            add("utfprCalCiLo", fmt(ci[0], 2))
+            add("utfprCalCiHi", fmt(ci[1], 2))
+        if vlm:
+            add("utfprVlmRawMae", fmt(vlm.get("raw_mae_kmh"), 2))
+            add("utfprVlmRawMape", fmt(vlm.get("raw_mape_pct"), 2))
+            add("utfprVlmNrcMae", fmt(vlm.get("nrc_mae_kmh"), 2))
+            add("utfprVlmNrcMape", fmt(vlm.get("nrc_mape_pct"), 2))
+        zs = prot.get("zero_shot_transfer", {})
+        if zs:
+            add("utfprZeroShotMae", fmt(zs.get("nrc_mae"), 2))
+            add("utfprZeroShotMape", fmt(zs.get("nrc_mape_pct"), 2))
+        cs = prot.get("cross_session_illumination", {})
+        if "train_s1_test_s2" in cs:
+            add("utfprCrossSoneToStwoMae", fmt(cs["train_s1_test_s2"].get("nrc_mae"), 2))
+            add("utfprCrossSoneToStwoMape", fmt(cs["train_s1_test_s2"].get("nrc_mape_pct"), 2))
+        if "train_s2_test_s1" in cs:
+            add("utfprCrossStwoToSoneMae", fmt(cs["train_s2_test_s1"].get("nrc_mae"), 2))
+            add("utfprCrossStwoToSoneMape", fmt(cs["train_s2_test_s1"].get("nrc_mape_pct"), 2))
+        lo = prot.get("lovo_overall", {})
+        if lo:
+            add("utfprLovoMae", fmt(lo.get("nrc_mae"), 2))
+            add("utfprLovoMape", fmt(lo.get("nrc_mape_pct"), 2))
 
     out_tex.parent.mkdir(parents=True, exist_ok=True)
     out_tex.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -459,8 +559,10 @@ def main() -> None:
     if ts_data:
         fm["thread_scaling"] = ts_data
 
-    # 3. Full NRC Evaluation Suite (strict 5-fold OOF, LOVO, ForeSpeed, Model Arena, Feature Groups)
-    suite_p = exp_dir / "nrc_v4_leakfree_metrics.json"
+    # 3. Full NRC Evaluation Suite (strict 5-fold OOF, LOVO, ForeSpeed, UTFPR, Arena, Features)
+    suite_p = exp_dir / "nrc_v5_leakfree_metrics.json"
+    if not suite_p.exists():
+        suite_p = exp_dir / "nrc_v4_leakfree_metrics.json"
     if not suite_p.exists():
         suite_p = exp_dir / "nrc_v3_leakfree_metrics.json"
     suite: dict[str, Any] = {}
@@ -523,6 +625,14 @@ def main() -> None:
         fm["forespeed_four_tier"] = oof4.get("forespeed", {})
         if "vlm_multiframe_consensus" in oof4:
             fm["vlm_multiframe_consensus"] = oof4["vlm_multiframe_consensus"]
+        if "vlm_bootstrap_ablation" in oof4:
+            fm["vlm_bootstrap_ablation"] = oof4["vlm_bootstrap_ablation"]
+        if "utfpr" in oof4 or "utfpr_protocols" in suite.get("eval_suite", {}):
+            fm["utfpr_summary"] = {
+                "calibrated_cam": oof4.get("utfpr", {}).get("calibrated-cam", {}),
+                "zero_prior_vlm": oof4.get("utfpr", {}).get("zero-prior-vlm", {}),
+                "protocols": suite.get("eval_suite", {}).get("utfpr_protocols", {}),
+            }
         for tier in ("zero-prior-vlm", "class-prior", "calibrated-cam", "oracle"):
             if tier in oof4.get("vs13", {}):
                 rc[f"vs13_{tier.replace('-', '_')}"] = oof4["vs13"][tier].get("risk_coverage", [])

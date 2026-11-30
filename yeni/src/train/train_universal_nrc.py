@@ -482,6 +482,49 @@ def load_vehicle_dataset(master_csv: Path) -> tuple[list[dict[str, Any]], dict[s
     return rows, stats
 
 
+def load_utfpr_dataset(utfpr_csv: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Load UTFPR multi-lane urban traffic rows with strictly video-session grouping."""
+    rows: list[dict[str, Any]] = []
+    stats: dict[str, int] = {"total": 0, "kept": 0}
+    if not utfpr_csv.exists():
+        return rows, stats
+    with utfpr_csv.open("r", newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            stats["total"] += 1
+            if not r.get("v_real"):
+                stats["rejected_unlabeled"] = stats.get("rejected_unlabeled", 0) + 1
+                continue
+            feats = [float(r[c]) for c in FEATURE_COLS]
+            v_real = float(r["v_real"])
+            if not (math.isfinite(v_real) and v_real > 1.0):
+                stats["rejected_invalid_label"] = stats.get("rejected_invalid_label", 0) + 1
+                continue
+            ok, reason = passes_label_free_quality_gate(feats, min_speed_m_s=0.20, min_age=4.0)
+            if not ok:
+                key = f"rejected_{reason}"
+                stats[key] = stats.get(key, 0) + 1
+                continue
+            vname = r["video_name"]
+            model = r.get("vehicle_model", "utfpr_car")
+            # Extract parent recording session ID (e.g. utfpr_subset01_video01_t0014 ->
+            # subset01_video01) so tracks from the same session never split across folds!
+            m_sess = re.match(r"^utfpr_(.+)_t\d+$", vname)
+            sess_id = m_sess.group(1) if m_sess else vname
+            rows.append(
+                {
+                    "video": vname,
+                    "domain": "utfpr",
+                    "vehicle_model": model,
+                    "group_pass": sess_id,
+                    "camera_family": "UTFPR_Gantry",
+                    "x": feats,
+                    "v_real": v_real,
+                }
+            )
+            stats["kept"] += 1
+    return rows, stats
+
+
 def _load_rig_subset(
     rig_root: Path,
     spec: dict[str, dict[str, tuple[float, float, float]]],
@@ -577,20 +620,20 @@ def generate_identity_prior(n_samples: int = 2000, seed: int = 42) -> list[dict[
     rng = np.random.default_rng(seed)
     rows: list[dict[str, Any]] = []
     for i in range(n_samples):
-        z = float(np.exp(rng.uniform(math.log(0.12), math.log(18.0))))
-        v = float(np.exp(rng.uniform(math.log(0.003), math.log(8.0))))
+        z = float(np.exp(rng.uniform(math.log(0.10), math.log(45.0))))
+        v = float(np.exp(rng.uniform(math.log(0.003), math.log(35.0))))
         x_g = float(rng.uniform(-0.45, 0.45) * z)
         dt = float(rng.choice([1.0 / 60.0, 1.0 / 30.0, 1.0 / 25.0, 1.0 / 15.0]))
         img_w = float(rng.choice([478.0, 1280.0, 1920.0, 2160.0]))
-        f_px = img_w * float(rng.uniform(0.7, 1.1))
+        f_px = img_w * float(rng.uniform(0.55, 1.65))
         ang = float(rng.uniform(-math.pi, math.pi))
         pix_v = (v / z) * f_px * float(rng.uniform(0.3, 1.0))
         du_dt = pix_v * math.cos(ang)
         dv_dt = pix_v * math.sin(ang) * 0.4
         sigma_pos = z * float(np.exp(rng.uniform(math.log(1e-4), math.log(0.02))))
-        bw = float(rng.uniform(0.04, 0.25))
-        aspect = float(rng.uniform(0.55, 3.20))
-        bh = float(np.clip(bw * aspect, 0.03, 0.45))
+        bw = float(rng.uniform(0.03, 0.30))
+        aspect = float(rng.uniform(0.45, 3.40))
+        bh = float(np.clip(bw * aspect, 0.03, 0.50))
         bottom_y = float(rng.uniform(0.35, 0.88))
         conf = float(rng.uniform(0.65, 0.99))
         innov = z * float(np.exp(rng.uniform(math.log(1e-4), math.log(0.01))))
@@ -630,8 +673,11 @@ def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
     n = len(rows)
     w = np.ones(n, dtype=np.float32)
 
-    base_budget = {"vs13": 0.52, "forespeed": 0.24, "rig": 0.18, "prior": 0.06}
     present = {r["domain"] for r in rows}
+    if "utfpr" in present:
+        base_budget = {"vs13": 0.42, "forespeed": 0.20, "utfpr": 0.20, "rig": 0.13, "prior": 0.05}
+    else:
+        base_budget = {"vs13": 0.52, "forespeed": 0.24, "rig": 0.18, "prior": 0.06}
     active_total = sum(base_budget[d] for d in present if d in base_budget)
     if active_total <= 0.0:
         return w
@@ -737,14 +783,14 @@ def assign_leak_free_group_folds(rows: list[dict[str, Any]], n_folds: int = 5) -
     grp_info: dict[tuple[str, str], float] = {}
     for r in rows:
         dom = r["domain"]
-        if dom not in ("vs13", "forespeed", "rig"):
+        if dom not in ("vs13", "forespeed", "utfpr", "rig"):
             continue
         key = (dom, r["group_pass"])
         if key not in grp_info:
             grp_info[key] = r["v_real"]
 
     grp_fold: dict[tuple[str, str], int] = {}
-    for dom in ("vs13", "forespeed", "rig"):
+    for dom in ("vs13", "forespeed", "utfpr", "rig"):
         dom_grps = [(g, vr) for (d, g), vr in grp_info.items() if d == dom]
         dom_grps.sort(key=lambda t: (t[1], t[0]))
         for rank, (g, _) in enumerate(dom_grps):
@@ -753,7 +799,7 @@ def assign_leak_free_group_folds(rows: list[dict[str, Any]], n_folds: int = 5) -
     folds = np.full(len(rows), -1, dtype=np.int64)
     for i, r in enumerate(rows):
         dom = r["domain"]
-        if dom in ("vs13", "forespeed", "rig"):
+        if dom in ("vs13", "forespeed", "utfpr", "rig"):
             folds[i] = grp_fold[(dom, r["group_pass"])]
     return folds
 
@@ -768,6 +814,7 @@ def evaluate_predictions(
     by_dom_vid: dict[str, dict[str, list[tuple[float, float, float, float]]]] = {
         "vs13": {},
         "forespeed": {},
+        "utfpr": {},
         "rig": {},
     }
     for i, r in enumerate(rows):
@@ -804,6 +851,9 @@ def evaluate_predictions(
 
             if dom == "vs13":
                 b = "30-50" if v_real < 50 else ("50-80" if v_real < 80 else "80-105")
+                speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
+            elif dom == "utfpr":
+                b = "15-35" if v_real < 35 else ("35-55" if v_real < 55 else "55-85")
                 speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
             elif dom == "rig":
                 b = "5-15" if v_real <= 16 else ("20-40" if v_real <= 45 else "50-75")
@@ -1626,12 +1676,161 @@ def run_probes(model: UniversalPhysicsNRC) -> dict[str, Any]:
     return out
 
 
+def run_utfpr_protocols(
+    all_rows: list[dict[str, Any]],
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+) -> dict[str, Any]:
+    """UTFPR multi-lane protocols:
+    1) Zero-shot transfer (Rig + VS13 + ForeSpeed + Prior ONLY, 0 UTFPR frames).
+    2) Cross-session illumination shift (subset01 overcast <-> subset02a sunny).
+    3) Leave-One-Video-Out (LOVO) session-grouped eval with class & lane breakdowns.
+    """
+    utfpr_rows = [r for r in all_rows if r["domain"] == "utfpr"]
+    non_utfpr_rows = [r for r in all_rows if r["domain"] != "utfpr"]
+    if not utfpr_rows:
+        return {}
+
+    x_u = np.array([r["x"] for r in utfpr_rows], dtype=np.float32)
+
+    # 1. Strict Zero-Shot Transfer (0 UTFPR samples in training!)
+    print("  [UTFPR Zero-Shot] Training on Rig+VS13+ForeSpeed+Prior only (0 UTFPR)...")
+    x_nu = np.array([r["x"] for r in non_utfpr_rows], dtype=np.float32)
+    v_nu = np.array([r["v_real"] for r in non_utfpr_rows], dtype=np.float32)
+    p_nu = np.array([r["domain"] == "prior" for r in non_utfpr_rows], dtype=bool)
+    w_nu = compute_sample_weights(non_utfpr_rows)
+    m_zs = train_single_model(
+        x_nu,
+        v_nu,
+        w_nu,
+        p_nu,
+        None,
+        None,
+        None,
+        device=device,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed + 1100,
+    )
+    dv_zs, w_zs = predict_torch_model(m_zs, x_u, device)
+    zs_report = evaluate_predictions(utfpr_rows, dv_zs, w_zs, include_bootstrap=True).get(
+        "utfpr", {}
+    )
+
+    # 2. Cross-Session Illumination Shift (subset01 overcast <-> subset02a harsh sun)
+    s1_rows = [r for r in utfpr_rows if r["group_pass"].startswith("subset01")]
+    s2_rows = [r for r in utfpr_rows if r["group_pass"].startswith("subset02")]
+    cross_session: dict[str, Any] = {}
+    if s1_rows and s2_rows:
+        for tag, tr_u, te_u, sd_off in [
+            ("train_s1_test_s2", s1_rows, s2_rows, 1110),
+            ("train_s2_test_s1", s2_rows, s1_rows, 1120),
+        ]:
+            tr_pool = non_utfpr_rows + tr_u
+            x_tr = np.array([r["x"] for r in tr_pool], dtype=np.float32)
+            v_tr = np.array([r["v_real"] for r in tr_pool], dtype=np.float32)
+            p_tr = np.array([r["domain"] == "prior" for r in tr_pool], dtype=bool)
+            w_tr = compute_sample_weights(tr_pool)
+            x_te = np.array([r["x"] for r in te_u], dtype=np.float32)
+            m_cs = train_single_model(
+                x_tr,
+                v_tr,
+                w_tr,
+                p_tr,
+                None,
+                None,
+                None,
+                device=device,
+                epochs=min(epochs, 100),
+                batch_size=batch_size,
+                seed=seed + sd_off,
+            )
+            dv_te, w_te = predict_torch_model(m_cs, x_te, device)
+            cross_session[tag] = evaluate_predictions(
+                te_u, dv_te, w_te, include_bootstrap=True
+            ).get("utfpr", {})
+
+    # 3. Leave-One-Video-Out (LOVO) across all UTFPR sessions + car/motorcycle breakdown
+    sessions = sorted({r["group_pass"] for r in utfpr_rows})
+    lovo_dv = np.zeros(len(utfpr_rows), dtype=np.float32)
+    lovo_w = np.ones(len(utfpr_rows), dtype=np.float32)
+    per_session: dict[str, Any] = {}
+    for si, sess in enumerate(sessions):
+        te_mask = np.array([r["group_pass"] == sess for r in utfpr_rows], dtype=bool)
+        tr_u = [r for r in utfpr_rows if r["group_pass"] != sess]
+        tr_pool = non_utfpr_rows + tr_u
+        x_tr = np.array([r["x"] for r in tr_pool], dtype=np.float32)
+        v_tr = np.array([r["v_real"] for r in tr_pool], dtype=np.float32)
+        p_tr = np.array([r["domain"] == "prior" for r in tr_pool], dtype=bool)
+        w_tr = compute_sample_weights(tr_pool)
+        m_lo = train_single_model(
+            x_tr,
+            v_tr,
+            w_tr,
+            p_tr,
+            None,
+            None,
+            None,
+            device=device,
+            epochs=min(epochs, 100),
+            batch_size=batch_size,
+            seed=seed + 1200 + si,
+        )
+        dv_s, w_s = predict_torch_model(m_lo, x_u[te_mask], device)
+        lovo_dv[te_mask] = dv_s
+        lovo_w[te_mask] = w_s
+        te_sub = [r for r in utfpr_rows if r["group_pass"] == sess]
+        per_session[sess] = evaluate_predictions(te_sub, dv_s, w_s, include_bootstrap=False).get(
+            "utfpr", {}
+        )
+
+    lovo_overall = evaluate_predictions(utfpr_rows, lovo_dv, lovo_w, include_bootstrap=True).get(
+        "utfpr", {}
+    )
+    car_idx = [i for i, r in enumerate(utfpr_rows) if "moto" not in r["vehicle_model"]]
+    moto_idx = [i for i, r in enumerate(utfpr_rows) if "moto" in r["vehicle_model"]]
+    lovo_cars = (
+        evaluate_predictions(
+            [utfpr_rows[i] for i in car_idx],
+            lovo_dv[car_idx],
+            lovo_w[car_idx],
+            include_bootstrap=True,
+        ).get("utfpr", {})
+        if car_idx
+        else {}
+    )
+    lovo_motos = (
+        evaluate_predictions(
+            [utfpr_rows[i] for i in moto_idx],
+            lovo_dv[moto_idx],
+            lovo_w[moto_idx],
+            include_bootstrap=False,
+        ).get("utfpr", {})
+        if moto_idx
+        else {}
+    )
+
+    return {
+        "zero_shot_transfer": zs_report,
+        "cross_session_illumination": cross_session,
+        "lovo_overall": lovo_overall,
+        "lovo_cars": lovo_cars,
+        "lovo_motorcycles": lovo_motos,
+        "per_session": per_session,
+    }
+
+
 def main() -> None:
     p = argparse.ArgumentParser(
         description="Train Leak-Free Universal Scale-Invariant NRC v2 & JRTIP Evaluation Suite"
     )
     p.add_argument("--master-csv", type=Path, required=True)
     p.add_argument("--rig-root", type=Path, required=True)
+    p.add_argument(
+        "--utfpr-csv", type=Path, default=None, help="Optional UTFPR multi-lane all_nrc_dataset.csv"
+    )
     p.add_argument("--out-onnx", type=Path, required=True)
     p.add_argument("--out-metrics", type=Path, required=True)
     p.add_argument("--epochs", type=int, default=120)
@@ -1655,13 +1854,17 @@ def main() -> None:
     print(f"[Universal NRC v2 — Leak-Free] Device: {device}")
 
     veh_rows, veh_stats = load_vehicle_dataset(args.master_csv)
+    utfpr_rows: list[dict[str, Any]] = []
+    utfpr_stats: dict[str, int] = {}
+    if args.utfpr_csv is not None and args.utfpr_csv.exists():
+        utfpr_rows, utfpr_stats = load_utfpr_dataset(args.utfpr_csv)
     rig_train_rows, rig_wood_rows, rig_sat_rows, rig_stats = load_rig_datasets(args.rig_root)
-    prior_rows = generate_identity_prior(n_samples=2000, seed=args.seed)
-    all_rows = veh_rows + rig_train_rows + prior_rows
+    prior_rows = generate_identity_prior(n_samples=2500, seed=args.seed)
+    all_rows = veh_rows + utfpr_rows + rig_train_rows + prior_rows
 
     counts = {
         d: sum(1 for r in all_rows if r["domain"] == d)
-        for d in ("vs13", "forespeed", "rig", "prior")
+        for d in ("vs13", "forespeed", "utfpr", "rig", "prior")
     }
     print(
         f"[Universal NRC v2] Loaded leak-free rows: {counts} (total={len(all_rows)}) | "
@@ -1773,6 +1976,10 @@ def main() -> None:
         suite_results["forespeed_protocols"] = run_forespeed_protocols(
             all_rows, device, args.epochs, args.batch_size, args.seed
         )
+        if utfpr_rows:
+            suite_results["utfpr_protocols"] = run_utfpr_protocols(
+                all_rows, device, args.epochs, args.batch_size, args.seed
+            )
         arena = run_model_arena(
             all_rows, rig_wood_rows, folds, device, args.epochs, args.batch_size, args.seed
         )
@@ -1795,7 +2002,7 @@ def main() -> None:
         "onnx_size_kb": round(size_kb, 1),
         "micro_onnx_size_kb": micro_size_kb,
         "dataset_counts": counts,
-        "curation_stats": {"vehicles": veh_stats, "rig": rig_stats},
+        "curation_stats": {"vehicles": veh_stats, "utfpr": utfpr_stats, "rig": rig_stats},
         "oof_5fold": oof_report,
         "rig_holdout_wood_bg": wood_report,
         "rig_saturation_case_study": sat_report,

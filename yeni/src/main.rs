@@ -198,6 +198,7 @@ fn save_scene_to_json(scene: &SceneConfig, video_path: &Path, dest: &Path) -> Re
 }
 
 // Videodan VLM için örnek kare çıkarımı ortak helper::ask_qwen modülünden kullanılır
+#[allow(dead_code)]
 fn extract_keyframe_for_vlm(video_path: &Path) -> Result<String, Box<dyn std::error::Error>> {
     helper::ask_qwen::extract_keyframe_for_vlm(video_path)
 }
@@ -391,21 +392,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let should_run_vlm = vlm_flag || (session_arg.is_none() && !default_sess.exists() && !has_cli_scene_overrides);
 
     let mut scene_cfg = if should_run_vlm {
-        println!(">>> 0. VLM (Qwen Vision 27B) ile Sahne ve Metrik Boyut Çıkarımı Başlatılıyor...");
-        let keyframe_b64 = extract_keyframe_for_vlm(&video_path)?;
-        let vlm_res = helper::ask_qwen::infer_scene_with_vlm(&keyframe_b64)?;
+        println!(">>> 0. VLM v2 (Qwen Vision 27B + Görsel Çapa + AutoScale) Başlatılıyor...");
+        let hint_str: Option<String> = target_classes_arg.as_ref().map(|ids| {
+            ids.iter()
+                .map(|&id| scene::coco_id_to_name(id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        let vlm_res = helper::ask_qwen::infer_scene_from_video_v2(&video_path, hint_str.as_deref())?;
         println!("---------------------------------------------------------------");
-        println!("VLM (QWEN VISION) OTOMATİK SAHNE VE METRİK ÇIKARIM RAPORU:");
+        println!("VLM v2 + AUTOSCALE OTOMATİK SAHNE VE METRİK ÇIKARIM RAPORU:");
+        if !vlm_res.scale_reasoning.is_empty() {
+            println!("  Göreceli Ölçek Mantığı    : {}", vlm_res.scale_reasoning);
+        }
         println!("  Hedef Nesne Açıklaması    : {}", vlm_res.target_description);
         println!("  Tespit Edilen Sınıflar    : {:?}", vlm_res.target_classes);
-        println!("  Tahmini Metrik Çap/Genişlik: {:.1} mm (Güven: %{:.0})", vlm_res.estimated_target_width_mm, vlm_res.target_width_confidence * 100.0);
+        println!(
+            "  Tahmini Metrik Çap/Genişlik: {:.1} mm ({:.1} cm | Güven: %{:.0})",
+            vlm_res.estimated_target_width_mm,
+            vlm_res.estimated_target_width_mm / 10.0,
+            vlm_res.target_width_confidence * 100.0
+        );
+        if let Some(ref auto) = vlm_res.autoscale {
+            println!(
+                "  AutoScale Kaynak / Belirs.: {} (±%{:.1} | {} geçerli çapa | {} anahtar kare)",
+                auto.scale_source, auto.width_sigma_pct, auto.n_valid_anchors, vlm_res.keyframes_used
+            );
+            for ae in &auto.anchor_estimates {
+                println!(
+                    "    ↳ Çapa Ölçeği           : {} [{}] -> {:.1} mm (±%{:.0}) [{}]",
+                    ae.anchor_name,
+                    ae.method,
+                    ae.implied_target_mm,
+                    ae.sigma_pct,
+                    if ae.accepted { "KABUL" } else { "ELENDİ" }
+                );
+            }
+        }
+        if let Some(ref opt) = vlm_res.optics {
+            println!(
+                "  Lens / Kamera Sınıfı      : {} / {} (HFOV: {:.1}° ±{:.1}°)",
+                opt.lens_distortion,
+                opt.camera_class,
+                vlm_res.estimated_hfov_deg,
+                vlm_res.autoscale.as_ref().map(|a| a.hfov_sigma_deg).unwrap_or(opt.hfov_sigma_deg)
+            );
+        } else {
+            println!("  Tahmini Kamera HFOV       : {:.1}°", vlm_res.estimated_hfov_deg);
+        }
+        if let Some(ref gc) = vlm_res.geocalib {
+            println!(
+                "  GeoCalib Optik Geometri   : HFOV={:.1}°, pitch={:+.1}°, roll={:+.1}° (up={:.1}%, lat={:.1}%, {:.0} ms)",
+                gc.hfov_deg,
+                gc.pitch_down_deg,
+                gc.roll_deg,
+                gc.high_conf_up_ratio * 100.0,
+                gc.high_conf_lat_ratio * 100.0,
+                gc.latency_ms
+            );
+        }
         println!("  Ortam ve Zemin Türü       : {} / {}", vlm_res.scene_type, vlm_res.ground_surface);
         println!("  Kamera Perspektifi        : {}", vlm_res.camera_perspective);
-        println!("  Tahmini Kamera Yüksekliği : {:.1} mm", vlm_res.estimated_camera_height_mm);
+        println!("  Tahmini Kamera Yüksekliği : {:.1} mm ({:.1} cm)", vlm_res.estimated_camera_height_mm, vlm_res.estimated_camera_height_mm / 10.0);
         println!("  Tahmini Kamera Eğim Açısı : {:.1}° (SGPE ile hassaslaştırılacak)", vlm_res.estimated_pitch_deg);
-        println!("  Tahmini Kamera HFOV       : {:.1}°", vlm_res.estimated_hfov_deg);
         for ro in &vlm_res.reference_objects {
-            println!("  Referans Nesne            : {} (~{:.0} mm)", ro.name, ro.estimated_dimension_mm);
+            println!("  Referans Çapa             : {} (~{:.1} cm)", ro.name, ro.estimated_dimension_mm / 10.0);
         }
         println!("---------------------------------------------------------------");
         let mut cfg = vlm_res.to_scene_config();

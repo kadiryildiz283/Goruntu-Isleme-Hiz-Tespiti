@@ -1,9 +1,18 @@
 // Girdi: Görüntü boyutları (width, height), HFOV (derece), piksel koordinatları (u, v, w_px), gerçek nesne çapı (mm)
 // Çıktı: Kamera koordinat sisteminde 3B konum (Point3D: X, Y, Z mm) ve Öklid mesafesi
 
+pub mod autoscale;
+pub mod geocalib;
 pub mod ground_plane;
 pub mod sgpe;
 
+#[allow(unused_imports)]
+pub use autoscale::{
+    resolve_autoscale, resolve_autoscale_with_geocalib, AnchorImpliedScale, AutoScaleResult, DepthRelation, OpticsPrior,
+    TargetMetricPrior, VlmAnchor,
+};
+#[allow(unused_imports)]
+pub use geocalib::{calibrate_image_with_geocalib, calibrate_images_with_geocalib, GeoCalibResult};
 pub use ground_plane::GroundPlane;
 #[allow(unused_imports)]
 pub use sgpe::{

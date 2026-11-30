@@ -781,8 +781,13 @@ fn build_scene_for_mode(
                     let mut scene = inf.to_scene_config();
                     scene.target_classes = target_classes.to_vec();
                     scene.reference_speed_kmh = None;
+                    let auto_tag = inf
+                        .autoscale
+                        .as_ref()
+                        .map(|a| format!(" | {} ({} çapa)", a.scale_source, a.n_valid_anchors))
+                        .unwrap_or_default();
                     println!(
-                        "    VLM ({}) : W={:.0}mm, HFOV={:.1}°, h_cam={:.0}mm, pitch={:.1}° [{:.0} ms]",
+                        "    VLM ({}) : W={:.0}mm, HFOV={:.1}°, h_cam={:.0}mm, pitch={:.1}°{} [{:.0} ms]",
                         if from_cache { "önbellek" } else { "canlı" },
                         scene.ball_diameter_mm.value,
                         match scene.camera {
@@ -791,6 +796,7 @@ fn build_scene_for_mode(
                         },
                         scene.ground.map(|g| g.camera_height_mm.value).unwrap_or(0.0),
                         scene.ground.map(|g| g.pitch_deg.value).unwrap_or(0.0),
+                        auto_tag,
                         latency_ms
                     );
                     Ok((

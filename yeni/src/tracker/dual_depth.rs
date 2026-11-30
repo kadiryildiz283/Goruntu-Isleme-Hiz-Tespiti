@@ -112,9 +112,12 @@ impl DualDepthVerifier {
 
         // 2. Zemin ışını: temas noktası -> zemin; merkez temas noktasının R kadar üstündedir:
         //    n = (0, cos p, sin p) zemine doğru normal  =>  Z_merkez = Z_temas - R sin p
-        let (z_ground, sigma_ground) = match ground {
-            None => (None, f64::INFINITY),
-            Some(gp) => match gp.ray_cast(camera, contact.u, contact.v) {
+        //    NOT: Kutu alt kenardan kırpılmışsa (y + h >= H - margin), gerçek zemin temas noktası
+        //    görüntünün altındadır; alt çerçeveye sabitlenmiş sahte v = H ışını durağan derinlik üretir -> reddet.
+        let bottom_clipped = (bbox[1] + bbox[3]) >= camera.height.saturating_sub(crate::cpe::features::CLIP_MARGIN_PX);
+        let (z_ground, sigma_ground) = match (ground, bottom_clipped) {
+            (None, _) | (_, true) => (None, f64::INFINITY),
+            (Some(gp), false) => match gp.ray_cast(camera, contact.u, contact.v) {
                 Err(_) => (None, f64::INFINITY),
                 Ok(pt) => {
                     let r = real_diameter_mm / 2.0;
@@ -159,7 +162,7 @@ impl DualDepthVerifier {
                 let wg = 1.0 / sigma_ground.powi(2);
                 (Some((wp * zp + wg * zg) / (wp + wg)), (1.0 / (wp + wg)).sqrt())
             }
-            // Zemin tutarsızsa (havada/hatalı temas) Pinhole kullanılır
+            // Zemin tutarsızsa (havada/hatalı temas/gölge sıçraması) Pinhole kullanılır
             (Some(zp), _) => (Some(zp), sigma_pinhole),
             // Kutu kırpılmışsa yalnızca zemin yolu geçerlidir
             (None, Some(zg)) => (Some(zg), sigma_ground),
@@ -241,6 +244,18 @@ mod tests {
         let no_ground = DualDepthVerifier::default().verify(&cam(), None, [0, 460, 60, 100], &c, 80.0, true).unwrap();
         assert!(no_ground.fused_z.is_none());
         assert!(no_ground.sigma_fused.is_infinite());
+    }
+
+    // Alt kenardan kırpılmış kutu: gerçek zemin temas noktası çerçeve dışındadır -> sahte Z_ground reddedilmeli
+    #[test]
+    fn test_bottom_clipped_box_rejects_fake_ground_depth() {
+        let gp = GroundPlane::new(7500.0, 28.0).unwrap();
+        let c = contact(500.0, 999.0, 2.0);
+        let r = DualDepthVerifier::default()
+            .verify(&cam(), Some(&gp), [400, 820, 200, 180], &c, 2050.0, true)
+            .unwrap();
+        assert!(r.z_ground.is_none(), "Alt kenardan kırpılmış kutuda Z_ground üretilmemeli");
+        assert!(r.fused_z.is_none(), "Hem yan/alt kırpılmış hem alt temas yokken ölçüm üretilmemeli");
     }
 
     // Pinhole belirsizliği Z² ile büyümeli (kural 2.1): Z iki katına çıkınca σ dört katına çıkar

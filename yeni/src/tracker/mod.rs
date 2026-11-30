@@ -6,9 +6,15 @@
 //        çift derinlik (χ²) sonuçları ve özet istatistikler
 
 pub mod dual_depth;
+pub mod multi;
 pub mod nrc;
 #[allow(unused_imports)]
 pub use dual_depth::{DualDepthResult, DualDepthVerifier};
+#[allow(unused_imports)]
+pub use multi::{
+    estimate_hfov_from_parallel_tracks_and_pitch, solve_tracks_3d_parallel, universal_class_width_mm,
+    CompletedTrack, MotionVpCalibration, MultiDet, MultiObjectTracker, MultiTrackerConfig, TrackedObjectResult,
+};
 #[allow(unused_imports)]
 pub use nrc::{infer_nrc, load_default_nrc_model, load_nrc_model, weighted_median_speed, NrcOnnxModel, DEFAULT_NRC_ONNX};
 
@@ -528,6 +534,7 @@ pub fn compute_speed_profile_3d_with_config(
     let mut prev_bbox: Option<[u32; 4]> = None;
     let mut static_window: VecDeque<(f64, f64, f64, f64, f64)> = VecDeque::with_capacity(32);
     let mut prev_was_stationary = false;
+    let mut seen_unclipped_meas = false;
     let mut prev_center: Option<(f64, f64, f64)> = None;
     let mut prev_heading_rad: Option<f64> = None;
     let mut current_track_age: usize = 0;
@@ -672,13 +679,19 @@ pub fn compute_speed_profile_3d_with_config(
                     && kalman.kz.initialized
                     && kalman.current_speed_3d() > 2500.0;
 
-                if can_coast_momentum {
+                let first_unclipped_after_entry = !f.clipped && !seen_unclipped_meas && kalman.kz.initialized;
+                if !f.clipped {
+                    seen_unclipped_meas = true;
+                }
+
+                if can_coast_momentum && !first_unclipped_after_entry {
                     // Kısa süreli takip kaybında araç durmaz; momentum korunur
                     kalman.reset_pos_keep_vel(&current_pt);
                     du_dt = 0.0;
                     dv_dt = 0.0;
-                } else if was_lost || !kalman.kz.initialized {
-                    // Yeniden giriş: eski momentum taşınmaz, yeni konuma ölçüm varyansıyla kenetlenilir
+                } else if was_lost || !kalman.kz.initialized || first_unclipped_after_entry {
+                    // Yeniden giriş veya kenar-kırpılmalı girişten ilk temiz tam kareye geçiş:
+                    // kırpılma sırasında ezilmiş düşük p_vel taşınmaz, temiz ölçüm varyansıyla hızla kenetlenilir
                     kalman.reset_pos_with_r(&current_pt, r);
                     kalman_innovation_m = 0.0;
                     du_dt = 0.0;

@@ -158,8 +158,8 @@ def generate_fig1_architecture(out_dir: Path) -> None:
         0.655,
         0.18,
         0.215,
-        "Coarse Target Input",
-        "Single keyframe + class\n(e.g., car / truck / ball)",
+        "Multi-Keyframe Input",
+        "Motion/YOLO selection +\n0..1000 ruler overlay",
         "#FFFFFF",
         PALETTE["slate"],
     )
@@ -169,10 +169,10 @@ def generate_fig1_architecture(out_dir: Path) -> None:
         0.655,
         0.22,
         0.215,
-        "Local VLM Prior (Qwen3.8)",
-        r"One-shot JSON: $W_{\mathrm{prior}}$, $\mathrm{HFOV}$,"
+        "VLM v2 + AutoScale",
+        r"Anchor ratios $\to W_{\mathrm{prior}}$,"
         "\n"
-        r"$h_{\mathrm{cam}}$, $\theta_{\mathrm{pitch}}$",
+        r"lens class & $\mathrm{HFOV}$",
         "#DBEAFE",
         PALETTE["blue"],
     )
@@ -182,8 +182,8 @@ def generate_fig1_architecture(out_dir: Path) -> None:
         0.655,
         0.205,
         0.215,
-        "SGPE v1+v2 Self-Calib.",
-        "Horizon & pitch lock\n" r"($R^2$ fit on contact ray)",
+        "GeoCalib + VP + SGPE",
+        "Perspective fields (LM),\n" r"MotionVP & horizon lock",
         "#E0F2FE",
         PALETTE["blue"],
     )
@@ -233,8 +233,8 @@ def generate_fig1_architecture(out_dir: Path) -> None:
         0.275,
         0.155,
         0.175,
-        "YOLO26s ONNX",
-        "tract_onnx + Rayon\n+ Static BG Filter",
+        "YOLO26s + SORT",
+        "tract_onnx + Rayon\nMulti-Class Tracks",
         "#FFFFFF",
         PALETTE["slate"],
     )
@@ -729,6 +729,106 @@ def generate_from_final_metrics(exp_dir: Path, out_dir: Path) -> None:
             )
         fig.tight_layout()
         save_fig(fig, out_dir, "fig7_forespeed_honesty")
+
+    # Fig 8: Level 4 UTFPR Multi-Lane Multi-Class Urban Traffic Validation (N=854)
+    if "utfpr_summary" in fm and fm["utfpr_summary"].get("calibrated_cam"):
+        ut = fm["utfpr_summary"]
+        cal = ut.get("calibrated_cam", {})
+        vlm = ut.get("zero_prior_vlm", {})
+        prot = ut.get("protocols", {})
+        cs = prot.get("cross_session_illumination", {})
+
+        fig, (ax1, ax2) = plt.subplots(
+            1, 2, figsize=(11.8, 4.2), gridspec_kw={"width_ratios": [1.22, 1.0]}
+        )
+
+        # Panel (a): Protocol & calibration progression
+        p_items = [
+            ("Zero-Prior\nVP+Geo\n(Raw)", vlm.get("raw_mae_kmh", 0.0), PALETTE["vermilion"]),
+            ("Zero-Prior\nVP+Geo\n(OOF NRC)", vlm.get("nrc_mae_kmh", 0.0), PALETTE["orange"]),
+            ("Calib.\nRaw\nPhysics", cal.get("raw_mae_kmh", 0.0), PALETTE["slate"]),
+            (
+                "Zero-Shot\nNRC\n(0 UTFPR)",
+                prot.get("zero_shot_transfer", {}).get("nrc_mae", 0.0),
+                PALETTE["purple"],
+            ),
+            (
+                "Cross-Day\nCloudy\n-> Sun",
+                cs.get("train_s1_test_s2", {}).get("nrc_mae", 0.0),
+                PALETTE["sky"],
+            ),
+            (
+                "Cross-Day\nSun ->\nCloudy",
+                cs.get("train_s2_test_s1", {}).get("nrc_mae", 0.0),
+                PALETTE["blue"],
+            ),
+            (
+                "5-Fold\nLOVO\nNRC v5",
+                prot.get("lovo_overall", {}).get("nrc_mae", cal.get("nrc_mae_kmh", 0.0)),
+                PALETTE["green"],
+            ),
+        ]
+        p_names = [x[0] for x in p_items]
+        p_vals = [x[1] for x in p_items]
+        p_cols = [x[2] for x in p_items]
+        bars1 = ax1.bar(range(len(p_names)), p_vals, color=p_cols, alpha=0.92, width=0.58)
+        ax1.set_xticks(range(len(p_names)))
+        ax1.set_xticklabels(p_names, fontsize=7.6)
+        ax1.set_ylim(0, max(p_vals) * 1.18)
+        ax1.set_ylabel("MAE (km/h)")
+        ax1.set_title(
+            f"(a) UTFPR Multi-Lane Protocols "
+            f"(N={cal.get('n_tracks', 854)}, {cal.get('recall_pct', 96.6):.1f}% Recall)"
+        )
+        for b, v in zip(bars1, p_vals, strict=True):
+            ax1.text(
+                b.get_x() + b.get_width() / 2,
+                v + 0.25,
+                f"{v:.2f}",
+                ha="center",
+                fontsize=7.8,
+                fontweight="bold",
+            )
+
+        # Panel (b): Multi-class & multi-lane breakdown (calibrated-cam OOF NRC v5)
+        ln = cal.get("lane_nrc_mae_kmh", {})
+        b_items = [
+            (
+                f"Cars\n(N={cal.get('n_cars', 832)})",
+                cal.get("cars_nrc_mae_kmh", 0.0),
+                PALETTE["blue"],
+            ),
+            (
+                f"Motorcycles\nRaw (N={cal.get('n_motorcycles', 22)})",
+                cal.get("motorcycles_raw_mae_kmh", 0.0),
+                PALETTE["slate"],
+            ),
+            ("Motorcycles\nOOF NRC", cal.get("motorcycles_nrc_mae_kmh", 0.0), PALETTE["green"]),
+            ("Lane 1\n(Left)", ln.get("1", 0.0), PALETTE["sky"]),
+            ("Lane 2\n(Center)", ln.get("2", 0.0), PALETTE["orange"]),
+            ("Lane 3\n(Right)", ln.get("3", 0.0), PALETTE["purple"]),
+        ]
+        b_names = [x[0] for x in b_items]
+        b_vals = [x[1] for x in b_items]
+        b_cols = [x[2] for x in b_items]
+        bars2 = ax2.bar(range(len(b_names)), b_vals, color=b_cols, alpha=0.92, width=0.58)
+        ax2.set_xticks(range(len(b_names)))
+        ax2.set_xticklabels(b_names, fontsize=7.8)
+        ax2.set_ylim(0, max(b_vals) * 1.18)
+        ax2.set_ylabel("MAE (km/h)")
+        ax2.set_title("(b) Multi-Class & Per-Lane Breakdown (OOF NRC v5)")
+        for b, v in zip(bars2, b_vals, strict=True):
+            ax2.text(
+                b.get_x() + b.get_width() / 2,
+                v + 0.22,
+                f"{v:.2f}",
+                ha="center",
+                fontsize=7.8,
+                fontweight="bold",
+            )
+
+        fig.tight_layout()
+        save_fig(fig, out_dir, "fig8_utfpr_multilane")
 
 
 def main() -> None:
