@@ -9,9 +9,9 @@
 
 Yolda giden bir arabanın hızını ölçmek için normalde **polis radarı, lazer (LiDAR) veya asfaltın altına gömülen metal sensörler** gerekir. Bunlar pahalı ve kurulumu zordur.
 
-Bizim sistemimiz ise **tek bir sıradan kamera** (bir aksiyon kamerası, bir güvenlik/CCTV kamerası ya da masaüstü webcam) kullanarak:
-- Yoldan geçen bir arabanın hızını **km/h** cinsinden,
-- Masaüstünde ilerleyen küçük bir cismin hızını **mm/s** cinsinden,
+Bizim sistemimiz ise **tek bir sıradan kamera** (bir aksiyon kamerası, bir güvenlik/CCTV kamerası, bir trafik üst geçit kamerası ya da masaüstü webcam) kullanarak:
+- Tek şeritli ya da **3 şeritli yoğun trafikteki** otomobil, kamyonet, otobüs, motosiklet, bisiklet ve yayaların hızını **km/h** cinsinden (aynı anda hepsini birden!),
+- Masaüstünde veya zeminde ilerleyen küçük cisimlerin/robotların hızını **mm/s** cinsinden,
 - **Ekran kartı (GPU) bile olmadan**, normal bir işlemcide (CPU) **gerçek zamanlı** olarak ölçer.
 
 ### Peki Bu Neden Zor? ("Tek Göz" Problemi)
@@ -137,68 +137,69 @@ Kameradan gelen bir videonun hız ölçümüne dönüşme yolculuğu **10 net du
 
 Şimdi bu 10 durağı günlük dille tek tek açalım:
 
-### Durak 1 — Video Okuma ve Sahte FPS Koruması (`yeni/src/video/mod.rs`)
-- **Ne yapar?** Videoyu FFmpeg ile karelere böler ve iki kare arasındaki gerçek süreyi (`dt = 1 / FPS`) çıkarır.
-- **Neden önemli?** Hız = Yol / Zaman. Zaman (`dt`) yanlışsa hız komple yanlış çıkar! Bazı ucuz DVR güvenlik kameraları (Swann gibi) dosya başlığına yanlışlıkla `90,000 FPS` yazar. Bizim okuyucumuz önce gerçek ortalama kare hızını (`avg_frame_rate`) kontrol eder ve `1–240 FPS` aralığında doğrular.
+### Durak 1 — Video Okuma, Sahte FPS Koruması ve Akış (Streaming) Modu (`yeni/src/video/mod.rs`, `yeni/src/bin/utfpr_eval.rs`)
+- **Ne yapar?** Videoyu FFmpeg ile karelere böler ve iki kare arasındaki gerçek süreyi (`dt = 1 / FPS`) çıkarır. Uzun 1080p trafik kayıtlarını (örneğin 57,460 karelik UTFPR videolarını) tek seferde belleğe yığıp RAM'i patlatmak yerine **`48` karelik küçük paketler halinde akış (streaming)** olarak işler (`1.79 GB` sabit RAM!).
+- **Neden önemli?** Hız = Yol / Zaman. Zaman (`dt`) yanlışsa hız komple yanlış çıkar! Bazı ucuz DVR güvenlik kameraları (Swann gibi) dosya başlığına yanlışlıkla `90,000 FPS` yazar; bazı ham `.h264` kayıtların ise zaman etiketi olmadığı için FFmpeg onları yanlışlıkla `25 FPS` sanır (`-%17` hata!). Okuyucumuz gerçek kare hızını (`avg_frame_rate` veya donanım sensör saati `30.15 FPS`) doğrulayarak bu tuzakları engeller.
 
-### Durak 2 (Faz 1, $t=0$) — Görsel-Çapalı VLM v2 + Olasılıksal `AutoScale` (`yeni/src/helper/ask_qwen.rs`, `yeni/src/geometry/autoscale.rs`)
-- **Ne yapar?** Kamera ilk kurulduğunda videodan 10 aday kare taranır; hareket enerjisi + YOLO ile park halindeki araçlar elenip hareketli hedefin en net göründüğü ana kare (`0..1000` koordinat cetvelli + `TARGET` kutulu), farklı zamandan bir bağlam karesi ve (küçük hedefte) yakın kırpım tek bir deterministik (`temperature=0`, `think=false`) `Qwen3.8:27B` çağrısına gider.
-- **Göreceli Ölçek → Gerçek cm/mm (`AutoScale`):** VLM önce sahnedeki standart nesneleri (yol şeridi, kaldırım, tekerlek, kapı, insan ayağı, A4 kağıt vb.) piksel kutusuyla ve `cm` cinsinden çıkarır; saf Rust `AutoScale` çözücüsü bu çapa oranlarını hedef segment önseliyle log-ölçek uzayında $\chi^2$ ters-varyans birleştirir, ufuk/distorsiyon optik tutarlılığını kontrol eder ve 4 temel sahne parametresini üretir:
-  1. Hedef genişliği (`W`, segment ve çapa duyarlı, örn. VS13 ort. `2032 ± 75 mm`, ForeSpeed F-150 `2088 ± 116 mm`),
-  2. Kameranın yatay görüş açısı (`HFOV`, örn. VS13 `65.0°`, ForeSpeed geniş açılı CCTV `95.3°`),
-  3. Kameranın yerden yüksekliği (`h_cam`, örn. tripod `1.26 m`, direk CCTV `3.9 m`),
-  4. Kameranın aşağı eğimi (`pitch`, SGPE başlangıcı için).
-- **Maliyeti:** Kurulumda tek sefer **~6 saniye** (eski v1 `38.5 sn` → **`6.2×` hızlı**) çalışır; gerçek zamanlı video akışına **0 ms** yük bindirir!
+### Durak 2 (Faz 1, $t=0$) — Görsel-Çapalı VLM v2 + `AutoScale` + Saf Rust `GeoCalib` & `MotionVP` (`ask_qwen.rs`, `autoscale.rs`, `geocalib.rs`, `multi.rs`)
+Kamera ilk kurulduğunda **sadece 1 kez** çalışır ve 3 akıllı gözü birleştirir:
+1. **Görsel-Çapalı VLM v2 + `AutoScale`:** Videodan 10 aday kare taranır; park halindeki cisimler elenip hareketli hedefin en net göründüğü kareye `0..1000` koordinat cetveli çizilir ve yerel `Qwen3.8:27B` modeline gönderilir (`~6.2 sn`). VLM sahnedeki bilinen nesneleri (şerit, kaldırım, tekerlek, kapı, ayak, A4 kağıt vb.) piksel kutusuyla ve `cm` cinsinden işaretler; saf Rust `AutoScale` çözücüsü bu çapa oranlarından hedef genişliğini (`W`) ve geniş/normal kamera lens açısını (`HFOV`) hesaplar.
+2. **Saf Rust `GeoCalib` Perspektif Alanı (`geocalib.rs`):** Araba, motosiklet veya top ayırt etmeden **boş arka plan** karesindeki (zaman-medyanı ile araçsızlaştırılmış) binalara, direklere ve zemin çizgilerine bakıp kameranın yere kaç derece eğik (`pitch`) ve yana yatık (`roll`) durduğunu saf Rust'ta (`<5 ms` Huber-LM çözücüyle) çıkarır.
+3. **Kapalı-Form `MotionVP` (`multi.rs`):** Eğer sahnede yan yana paralel hareket eden birden fazla nesne izi varsa (3 şeritli yol gibi), bu izlerin ufukta kesiştiği **kaçış noktasını** bulup `GeoCalib` eğimiyle birleştirerek kameranın zoom/görüş açısını (`HFOV`) ve yerden yüksekliğini (`h_cam`) tek formülle doğrudan çözer!
+   - **Örnek kanıt:** Üst geçit kamerasında (`38.3°` zoomlu) tek başına VLM onu geniş CCTV (`95°`) sanırken, `MotionVP + GeoCalib` sıfır kalibrasyonla **`38.8°`** bulup **`3.74 km/h`** ham hata yakaladı!
+- **Maliyeti:** Kurulumda tek sefer çalışır; canlı video akışına **0 ms** yük bindirir!
 
-### Durak 3 — YOLO26s Nesne Tespiti + Statik Arka Plan Filtresi (`yeni/src/yolo/yolo.rs`, `yeni/src/pipeline/mod.rs`)
-- **Ne yapar?** `YOLO26s` (Saf Rust `tract_onnx` ile, GPU'suz) her karede araba/kamyon/otobüs kutularını çizer.
-- **Statik Filtre neden lazım?** Yolun kenarında park etmiş bir araba hep aynı pikselde durur. Sistem birkaç kare boyunca yerinden kımıldamayan kutuları "park etmiş obje" diye işaretleyip eler; böylece **sadece hareket eden gerçek hedefe** odaklanır.
+### Durak 3 — YOLO26s Nesne Tespiti + Saf Rust SORT Çoklu-Nesne Takipçisi (`yolo.rs`, `tracker/multi.rs`, `pipeline/mod.rs`)
+- **Ne yapar?** `YOLO26s` (Saf Rust `tract_onnx` ile, GPU'suz) her karede ekrandaki tüm nesnelerin kutularını çizer.
+- **Çoklu Nesne Takibi (SORT) & Park Filtresi:** Sadece tek bir arabayı değil, **aynı anda tüm şeritlerdeki** otomobil, kamyonet, otobüs, motosiklet, bisiklet, yaya veya özel cisimleri birbirine karıştırmadan ayrı kimliklerle (ID) takip eder. Her sınıf kendi gerçekçi genişlik önselini alır (örn. otomobil `2050 mm`, motosiklet `600 mm`, bisiklet `550 mm`, yaya `500 mm`, özel nesne VLM/`AutoScale` değeri). Birkaç kare yerinden kımıldamayan park halindeki cisimler otomatik elenir; geri kalan tüm izler `Rayon` ile çok çekirdekte paralel çözülür (**iz başına sadece `0.13 milisaniye`**!).
 
 ### Durak 4 — Temas Noktası Kestiricisi (`CPE`, `yeni/src/cpe/`)
 - **Ne yapar?** YOLO'nun çizdiği dikdörtgen kutunun içindeki görüntüden **12 adet hızlı görüntü özelliği** çıkarır (kutunun konumu/oranı, ön plan renk maskesinin ağırlık merkezi, elips eksenleri, asfalt/zemin rengi olasılığı, örtülme oranı, YOLO güveni) ve küçücük bir ONNX ağına verir.
-- **Günlük benzetme:** Arabaya yandan baktığında dikdörtgenin alt-ortası tam lastiğin asfalta değdiği yer olmayabilir. `CPE`, *"Lastik asfalta tam şu `(u_c, v_c)` pikselinde değiyor ve bu tahminimde dikey `±σ_v` piksel kadar emin değilim"* der.
+- **Günlük benzetme:** Nesneye yandan veya yukarıdan baktığında dikdörtgenin alt-ortası tam yere değdiği nokta olmayabilir. `CPE`, *"Bu nesne zemine tam şu `(u_c, v_c)` pikselinde basıyor ve bu tahminimde dikey `±σ_v` piksel kadar emin değilim"* der.
 
 ### Durak 5 — Yan-Açı Görünür Genişliği + Otomatik Ufuk Kilidi (`SGPE`, `yeni/src/tracker/dual_depth.rs`, `yeni/src/geometry/sgpe.rs`)
 - **Yan-Açı Genişliği (`dW/dt = 0`):** Kırpılmamış tüm tespitlerin ortanca en/boy oranına (`bw / bh`) bakar:
-  - Araç önden/arkadan geliyorsa (`bw/bh ≤ 1.45`): normal araç genişliği (`2.06 m`) kullanılır.
-  - Araç yandan/çaprazdan geçiyorsa (`bw/bh > 1.45`): genişlik `2.35×` tavanına kadar orantılı büyütülür — ve **tüm yörünge boyunca sabit tutulur** (böylece Kalman hız türevine yapay gürültü eklenmez!).
-- **SGPE Ufuk Kilidi:** Kamera eğimi (`pitch`) tam bilinmiyorsa, arabanın yaklaşırken/uzaklaşırken oluşturduğu temas noktalarının izine bakarak *"Bu kamera tam şu derece eğik duruyor"* diye zemin düzlemini kendi kendine kilitler.
+  - Araç önden/arkadan geliyorsa (`bw/bh ≤ 1.45`): normal araç genişliği kullanılır.
+  - Araç yandan/çaprazdan geçiyorsa (`bw/bh > 1.45`): genişlik `2.35×` tavanına kadar orantılı büyütülür — ve **tüm yörünge boyunca sabit tutulur** (böylece Kalman hız türevine yapay gürültü eklenmez!). Küçük küresel/özel nesnelere dokunulmaz.
+- **SGPE Ufuk Kilidi:** Kamera eğimi (`pitch`) tam bilinmiyorsa, nesnenin yaklaşırken/uzaklaşırken oluşturduğu temas noktalarının izine bakarak *"Bu kamera tam şu derece eğik duruyor"* diye zemin düzlemini kendi kendine kilitler.
   - **Kanıtlı etkisi:** VS13'te `SGPE` kapalıyken zemin tutarlılığı sadece `%18.2` iken, `SGPE` açılınca 400/400 videoda kilitlenip **`%76.2`'ye** (4.2 katına!) çıkar.
 
-### Durak 6 — Çift-Derinlik $\chi^2$ Yalan Dedektörü (`yeni/src/tracker/dual_depth.rs`)
+### Durak 6 — Çift-Derinlik $\chi^2$ Yalan Dedektörü + Alt-Kenar Koruması (`yeni/src/tracker/dual_depth.rs`)
 Her karede hedefin kameradan uzaklığını ($Z$) **birbirinden bağımsız iki farklı fizik yoluyla** hesaplarız:
 1. **Kutu Boyutu Yolu (Pinhole):** *"2 metrelik araba ekranda 100 piksel görünüyorsa benden 30 metre uzaktadır."* (`Z_pin`). Uzaklaştıkça 1 piksellik hata karesiyle ($Z^2$) büyür!
-2. **Zemin Işını Yolu (Ground Ray):** *"Kameram 1.4 metre yüksekteyse ve lastik ekranda şu satırda görünüyorsa, gözümden çıkan ışın asfalta 30.2 metrede çarpar."* (`Z_gnd`).
+2. **Zemin Işını Yolu (Ground Ray):** *"Kameram 1.4 metre yüksekteyse ve zemin temas noktası ekranda şu satırda görünüyorsa, gözümden çıkan ışın zemine 30.2 metrede çarpar."* (`Z_gnd`).
 
 Sonra **$\chi^2$ (Ki-Kare) Yalan Dedektörü** devreye girer:
 - **İkisi birbiriyle uyuşuyorsa:** İkisini belirsizliklerine göre ağırlıklı birleştirir (daha kesin olana daha çok güvenir → çok daha temiz uzaklık!).
 - **Uyuşmuyorsa** (örneğin bir top havaya zıpladıysa veya kamera eğimi bozuksa): Zemin yolunu reddeder, sadece kutu yoluna güvenir.
-- **Araba ekranın kenarından kesildiyse (`clipped`):** Kutu genişliği yarım kaldığı için kutu yolunu kapatır ve **otomatik olarak zemin ışınına geçer** — böylece kenar geçişlerinde hız patlamaz!
+- **Sol/Sağ veya Üst kenardan kesildiyse (`clipped`):** Kutu genişliği yarım kaldığı için kutu yolunu kapatır ve **otomatik olarak zemin ışınına geçer**.
+- **Alt kenardan kesildiyse (yeni fizik koruması!):** Üst geçit kameralarında araç/nesne ekranın en alt kenarından girerken gerçek tekerlek/taban henüz kamera sensörünün altındadır (ekran dışındadır!). Bu durumda alt kenara yapışan kutudan sahte "sabit duran" zemin derinliği üretilmesini **reddeder** — bu tek koruma UTFPR 1. şerit hatasını **`-%73`** düşürdü!
 
-### Durak 7 — Akıllı 3D Kalman Filtresi + Durma Algılayıcı (`ZUPT`, `yeni/src/tracker/mod.rs`)
+### Durak 7 — Akıllı 3D Kalman Filtresi + Giriş Kovaryans Sıfırlama + `ZUPT` (`yeni/src/tracker/mod.rs`)
 - **Ne yapar?** Her karede bulduğumuz 3D koordinatları `(X, Y, Z)` alır, titreşimleri ve piksel sıçramalarını fizik yasalarına göre (sabit hızlı hareket modeli) yumuşatır ve anlık 3D hızı (`v_raw`) hesaplar.
-- **Neden "Adaptif-$R$"?** Araba uzaktayken 1 piksel oynaması metrelerce sapma demektir; yakındayken santimetre kadardır. Filtremiz ölçüm gürültüsünü ($R$) otomatik olarak $Z^2$ ile büyütür — yani uzaktaki titrek ölçüme az, yakındaki net ölçüme çok güvenir!
-- **ZUPT (Sıfır Hız Güncellemesi):** Araba/top tamamen durduğunda 1 piksellik kamera titremesinden "0.5 km/h gidiyor" diye hayalet hız üretmesini önler, ama `5 mm/s` gibi çok yavaş gerçek hareketleri de ezmeden korur.
+- **Neden "Adaptif-$R$"?** Nesne uzaktayken 1 piksel oynaması metrelerce sapma demektir; yakındayken santimetre kadardır. Filtremiz ölçüm gürültüsünü ($R$) otomatik olarak $Z^2$ ile büyütür — yani uzaktaki titrek ölçüme az, yakındaki net ölçüme çok güvenir!
+- **Giriş Kovaryans Sıfırlama:** Nesne ekran kenarından yarım girip **ilk kez tam olarak kadraja oturduğu karede** Kalman filtresinin kilitlenmiş eski hız hafızasını tazeler; böylece hız saniyesinde doğru değere kilitlenir (gecikme yapmaz).
+- **ZUPT (Sıfır Hız Güncellemesi):** Nesne tamamen durduğunda 1 piksellik kamera titremesinden "0.5 km/h gidiyor" diye hayalet hız üretmesini önler, ama `5 mm/s` gibi çok yavaş gerçek hareketleri de ezmeden korur.
 
-### Durak 8 — Evrensel Fizik Düzelticisi (`UniversalPhysicsNRC`, `yeni/src/tracker/nrc.rs`, `yeni/src/train/train_universal_nrc.py`)
-- **Ne yapar?** Sadece **`273.4 KB`** boyutundaki (veya ultra-hafif `45.3 KB` `Micro-ResMLP`) minik bir yapay zeka ağı, her karede Rust takipçisinden çıkan 14 ham sayıdan kendi içinde **24 boyutsız fizik ipucu** üretir:
+### Durak 8 — 4-Alanlı Evrensel Fizik Düzelticisi (`UniversalPhysicsNRC v5`, `tracker/nrc.rs`, `train_universal_nrc.py`)
+- **Ne yapar?** Sadece **`273.4 KB`** boyutundaki (veya ultra-hafif `45.3 KB` `Micro-ResMLP`) **tek bir** yapay zeka ağı (ESP32 ray + VS13 + ForeSpeed + UTFPR + `2,500` sentetik geniş aralık [`0.10–45 m`, `3 mm/s–126 km/h`] kimlik önseli ile birlikte eğitilmiş!), her karede Rust takipçisinden çıkan 14 ham sayıdan kendi içinde **24 boyutsız fizik ipucu** üretir:
   - *Kinematik & Ölçek (6):* Yatay açı, derinlik-hız ilişkisi,
   - *Kalman Belirsizliği (5):* Filtre ne kadar emin, ölçüm tahminden ne kadar saptı?
   - *Optik Akış (4):* Piksel ne yöne ve ne kadar hızlı kayıyor?
   - *Kutu Geometrisi (5):* Kutu ekranın neresinde, en/boy oranı ne?
   - *İz Kalitesi (4):* YOLO güveni, yön değişimi, kaç karedir takip ediliyor?
 - **Çıktısı:** İki sayı üretir:
-  1. **Yüzdesel düzeltme katsayısı ($\hat{s}$):** $v_{\text{son}} = v_{\text{ham}} \times e^{\hat{s}}$ (örneğin kutu perspektifinden dolayı +%3 fazla ölçüyorsa `× 0.97` yapar).
-  2. **Kare ağırlığı ($w$):** Temiz ve oturmuş karelere yüksek, titrek karelere düşük oy hakkı verir. Videonun nihai hızı bu ağırlıklı oyların **medyanı (ortancası)** ile belirlenir.
+  1. **Yüzdesel düzeltme katsayısı ($\hat{s}$):** $v_{\text{son}} = v_{\text{ham}} \times e^{\hat{s}}$ (örneğin kutu perspektifinden dolayı +%3 fazla ölçüyorsa `× 0.97` yapar). Hız `0` ise çıktı da kesinlikle `0` kalır!
+  2. **Kare ağırlığı ($w$):** Temiz ve oturmuş karelere yüksek, titrek karelere düşük oy hakkı verir. Videonun/izin nihai hızı bu ağırlıklı oyların **medyanı (ortancası)** ile belirlenir.
 - **Hızı:** Kare başına sadece **`16.6 mikrosaniye`** (saniyede ~60,000 kare kapasite!).
 
-### Durak 9 — Belirsizlik Hesabı ve "Emin Değilim, Reddet!" Kapısı (`batch_runner.rs`)
+### Durak 9 — Belirsizlik Hesabı ve "Emin Değilim, Reddet!" Kapısı (`batch_runner.rs`, `utfpr_eval.rs`)
 - **Ne yapar?** Hız ölçümünün kareler arasındaki tutarlılığından istatistiksel hata payını (`±σ_v`, MAD formülüyle) ve üç bileşenli bir **Güven Skoru (`0–1`)** hesaplar:
   - Yeterli kare sayısı (`%45` ağırlık) + Ortalama YOLO güveni (`%35`) + Zemin tutarlılık oranı (`%20`).
-- **Ne işe yarar?** Eğer video çok bulanıksa, araç 2 kare görünüp kaybolduysa veya hız aşırı zıplıyorsa, sistem körü körüne yanlış hız basmak yerine **"Düşük Güven / Reddedildi"** uyarısı verir. Adli veya trafik uygulamalarında en belirsiz `%10–20` kaydı eleyerek geri kalanlarda çok daha yüksek kesinlik sağlanır.
+- **Ne işe yarar?** Eğer video çok bulanıksa, nesne 2 kare görünüp kaybolduysa veya hız aşırı zıplıyorsa, sistem körü körüne yanlış hız basmak yerine **"Düşük Güven / Reddedildi"** uyarısı verir. Kalibrasyonsuz ve gürültülü CCTV senaryolarında en belirsiz kayıtları eleyerek geri kalanlarda çok daha yüksek kesinlik sağlanır.
 
 ### Durak 10 — Kuş Bakışı Radar Haritası (`IPM BEV`, `yeni/src/video/bev.rs`) ve Çıktı
-- **Ne yapar?** İsteğe bağlı olarak yan yana video üretir: Sol tarafta orijinal video + kutu + temas noktası + anlık hız/belirsizlik paneli; sağ tarafta ise arabanın 3D yol üzerindeki konumunu **yukarıdan (kuş bakışı radar gibi)** çizen metrik harita!
+- **Ne yapar?** İsteğe bağlı olarak yan yana video üretir: Sol tarafta orijinal video + kutu(lar) + temas noktası + anlık hız/belirsizlik paneli; sağ tarafta ise nesnelerin 3D zemin üzerindeki konumunu **yukarıdan (kuş bakışı radar gibi)** çizen metrik harita!
 
 ---
 
