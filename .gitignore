@@ -89,11 +89,25 @@ models/
 *.tiff
 *.pdf
 
-# Dokümantasyon ve makale görselleri için İSTİSNALAR (depoya girer)
+# Dokümantasyon ve makale görselleri/PDF'leri için İSTİSNALAR (depoya girer)
 !docs/**/*.png
 !docs/**/*.jpg
 !docs/**/*.jpeg
 !docs/**/*.svg
+!paper/jrtip/main.pdf
+!paper/jrtip/cover_letter.pdf
+!paper/jrtip/figures/*.pdf
+
+# ===== LaTeX derleme artıkları ve ağır deney önbellekleri =====
+paper/jrtip/*.aux
+paper/jrtip/*.bbl
+paper/jrtip/*.blg
+paper/jrtip/*.out
+paper/jrtip/*.toc
+paper/jrtip/*.fls
+paper/jrtip/*.fdb_latexmk
+paper/jrtip/*.spl
+paper_experiments/
 
 # ===== Loglar ve seri telemetri kayıtları =====
 *.log

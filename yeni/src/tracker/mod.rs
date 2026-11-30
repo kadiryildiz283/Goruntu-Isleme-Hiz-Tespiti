@@ -15,6 +15,27 @@ pub use nrc::{infer_nrc, load_default_nrc_model, load_nrc_model, weighted_median
 use crate::cpe::{CpeEstimate, CpeSource};
 use crate::geometry::{GroundPlane, PinholeCamera, Point3D};
 use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::Instant;
+
+// İzleyici ve NRC çıkarımı için ablasyon/çalıştırma seçenekleri
+#[derive(Debug, Clone)]
+pub struct TrackerOptions {
+    pub use_nrc: bool,
+    pub nrc_model_path: Option<PathBuf>,
+    pub force_nrc: bool,
+}
+
+impl Default for TrackerOptions {
+    // Varsayılan seçenekler: Evrensel NRC ONNX aktif, varsayılan şampiyon model kullanılır
+    fn default() -> Self {
+        Self {
+            use_nrc: true,
+            nrc_model_path: None,
+            force_nrc: false,
+        }
+    }
+}
 
 // İzleyicinin bir kare için aldığı girdi
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -176,6 +197,9 @@ pub struct SpeedSummary {
     pub confidence_score: f64,
     pub is_rejected: bool,
     pub rejection_reason: Option<String>,
+    // Gerçek zamanlılık (JRTIP) zamanlama dökümü: Çift-Derinlik + Kalman (ms) ve NRC ONNX (ms)
+    pub dual_depth_kalman_ms: f64,
+    pub nrc_infer_ms: f64,
 }
 
 // 1B Sabit Hızlı Kalman Filtresi: [konum, hız] durum vektörünü izler
@@ -461,6 +485,23 @@ pub fn compute_speed_profile_3d_with_options(
     ground_plane: Option<&GroundPlane>,
     force_nrc: bool,
 ) -> Result<(Vec<SpeedRecord>, SpeedSummary), Box<dyn std::error::Error>> {
+    let opts = TrackerOptions {
+        use_nrc: true,
+        nrc_model_path: None,
+        force_nrc,
+    };
+    compute_speed_profile_3d_with_config(frames, dt, camera, ball_real_diameter_mm, ground_plane, &opts)
+}
+
+// Yapılandırılabilir izleyici: NRC açma/kapama, özel NRC ONNX modeli ve ayrıntılı ms zamanlaması destekler
+pub fn compute_speed_profile_3d_with_config(
+    frames: &[TrackerFrame],
+    dt: f64,
+    camera: &PinholeCamera,
+    ball_real_diameter_mm: f64,
+    ground_plane: Option<&GroundPlane>,
+    opts: &TrackerOptions,
+) -> Result<(Vec<SpeedRecord>, SpeedSummary), Box<dyn std::error::Error>> {
     // Kural 2.2: Zaman adımı dt <= 0 durumunda hız hesaplanamaz (Fail-Closed)
     if dt <= 0.0 || !dt.is_finite() {
         return Err("Zaman adımı (dt) sıfırdan büyük ve sonlu olmalıdır".into());
@@ -470,9 +511,18 @@ pub fn compute_speed_profile_3d_with_options(
     let mut records = Vec::with_capacity(frames.len());
     let is_vehicle = ball_real_diameter_mm >= 500.0;
     let mut kalman = KalmanFilter3D::new(is_vehicle);
-    // Evrensel ölçekten bağımsız çarpımsal NRC v2 (5 mm/s .. 105+ km/h) tüm ölçeklerde doğal olarak etkindir
-    let _ = force_nrc;
-    let nrc_onnx = load_default_nrc_model();
+    // Evrensel ölçekten bağımsız çarpımsal NRC v2 (5 mm/s .. 105+ km/h) ablasyon bayrağına göre yüklenir
+    let _ = opts.force_nrc;
+    let nrc_onnx = if !opts.use_nrc {
+        None
+    } else if let Some(ref custom_path) = opts.nrc_model_path {
+        Some(load_nrc_model(custom_path)?)
+    } else {
+        load_default_nrc_model()
+    };
+
+    let t_tracker_start = Instant::now();
+    let mut nrc_infer_total_ms = 0.0f64;
 
     let mut prev_detected_3d: Option<(Point3D, f64)> = None;
     let mut prev_bbox: Option<[u32; 4]> = None;
@@ -792,7 +842,10 @@ pub fn compute_speed_profile_3d_with_options(
         if detected && !rec.is_clipped && !is_near_exit_border && !rec.is_stationary && track_age >= 4 && k_speed_3d > nrc_speed_gate {
             if let Some(ref nrc_model) = nrc_onnx {
                 let feats = rec.nrc_features(camera.width, camera.height);
-                if let Ok((dv_m_s, weight)) = infer_nrc(nrc_model, &feats) {
+                let t_nrc = Instant::now();
+                let nrc_res = infer_nrc(nrc_model, &feats);
+                nrc_infer_total_ms += t_nrc.elapsed().as_secs_f64() * 1000.0;
+                if let Ok((dv_m_s, weight)) = nrc_res {
                     rec.nrc_delta_v_m_s = dv_m_s;
                     rec.nrc_speed_3d_mm_s = (k_speed_3d + dv_m_s * 1000.0).max(0.0);
                     rec.nrc_weight = weight;
@@ -956,6 +1009,9 @@ pub fn compute_speed_profile_3d_with_options(
         (false, None)
     };
 
+    let total_tracker_ms = t_tracker_start.elapsed().as_secs_f64() * 1000.0;
+    let dual_depth_kalman_ms = (total_tracker_ms - nrc_infer_total_ms).max(0.0);
+
     let summary = SpeedSummary {
         total_frames: records.len(),
         detected_frames: detected_records.len(),
@@ -971,6 +1027,8 @@ pub fn compute_speed_profile_3d_with_options(
         confidence_score,
         is_rejected,
         rejection_reason,
+        dual_depth_kalman_ms,
+        nrc_infer_ms: nrc_infer_total_ms,
     };
 
     Ok((records, summary))
@@ -1099,5 +1157,25 @@ mod tests {
         assert_eq!(records[1].track_age, 2);
         assert!((f1[9] - 0.9).abs() < 1e-4); // yolo_conf
         assert!(f1.iter().all(|v| v.is_finite()));
+    }
+
+    // TrackerOptions::use_nrc = false iken NRC ONNX çıkarımının tamamen atlandığını doğrular
+    #[test]
+    fn test_tracker_options_disable_nrc() {
+        let cam = PinholeCamera::from_hfov(1920, 1080, 64.5).unwrap();
+        let dt = 1.0 / 30.0;
+        let frames: Vec<TrackerFrame> = (0..12)
+            .map(|i| frame(i, dt, true, [600 + i as u32 * 8, 450, 180 + i as u32 * 4, 140]))
+            .collect();
+        let opts = TrackerOptions {
+            use_nrc: false,
+            nrc_model_path: None,
+            force_nrc: false,
+        };
+        let (records, summary) =
+            compute_speed_profile_3d_with_config(&frames, dt, &cam, 2060.0, None, &opts).unwrap();
+        assert_eq!(summary.nrc_infer_ms, 0.0);
+        assert!(summary.dual_depth_kalman_ms >= 0.0);
+        assert!(records.iter().all(|r| r.nrc_weight == 0.0 && r.nrc_delta_v_m_s == 0.0));
     }
 }

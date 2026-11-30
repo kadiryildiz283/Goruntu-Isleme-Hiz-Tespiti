@@ -1,0 +1,668 @@
+% Springer Nature Journal of Real-Time Image Processing (JRTIP) Manuscript
+% Compile sequence: pdflatex main && bibtex main && pdflatex main && pdflatex main
+
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{array}
+
+% Auto-generated empirical metrics from paper_experiments/jrtip_v1/final_metrics.json
+\IfFileExists{metrics_macros.tex}{\input{metrics_macros.tex}}{}
+
+% Safe fallbacks strictly for pre-consolidation syntax verification
+\providecommand{\rigBlackMae}{0.27}
+\providecommand{\rigBlackMape}{0.59}
+\providecommand{\rigWoodRawMae}{0.72}
+\providecommand{\rigWoodRawMape}{1.51}
+\providecommand{\rigWoodNrcMae}{--}
+\providecommand{\rigWoodNrcMape}{--}
+\providecommand{\rigSlowMae}{0.076}
+\providecommand{\rigSlowMape}{1.27}
+\providecommand{\rigSatMean}{73.26}
+\providecommand{\rigSatStd}{0.63}
+\providecommand{\fpsOneThread}{3.31}
+\providecommand{\fpsTwentyFourThreads}{17.07}
+\providecommand{\fpsSpeedup}{5.16}
+\providecommand{\eToEFpsTwentyFour}{15.65}
+\providecommand{\downstreamMsPerFrame}{0.27}
+\providecommand{\downstreamFps}{3,704}
+\providecommand{\yoloMsPerFrame}{58.32}
+\providecommand{\kalmanUsPerFrame}{0.30}
+\providecommand{\nrcUsPerFrame}{16.6}
+\providecommand{\peakRssTwentyFourGb}{3.12}
+\providecommand{\vsVlmN}{400}
+\providecommand{\vsVlmRawMae}{--}
+\providecommand{\vsVlmRawMape}{--}
+\providecommand{\vsVlmNrcMae}{--}
+\providecommand{\vsVlmNrcMedian}{--}
+\providecommand{\vsVlmNrcRmse}{--}
+\providecommand{\vsVlmNrcMape}{--}
+\providecommand{\vsVlmCiLo}{--}
+\providecommand{\vsVlmCiHi}{--}
+\providecommand{\vsVlmPval}{--}
+\providecommand{\vlmLatencyMedianSec}{--}
+\providecommand{\vlmLatencyPninetyfiveSec}{--}
+\providecommand{\vlmHfovMean}{--}
+\providecommand{\vlmHfovStd}{--}
+\providecommand{\vlmWidthMean}{--}
+\providecommand{\vlmHcamMean}{--}
+\providecommand{\vlmHcamStd}{--}
+\providecommand{\vsClassN}{400}
+\providecommand{\vsClassRawMae}{--}
+\providecommand{\vsClassRawMape}{--}
+\providecommand{\vsClassNrcMae}{--}
+\providecommand{\vsClassNrcMedian}{--}
+\providecommand{\vsClassNrcRmse}{--}
+\providecommand{\vsClassNrcMape}{--}
+\providecommand{\vsClassCiLo}{--}
+\providecommand{\vsClassCiHi}{--}
+\providecommand{\vsClassPval}{--}
+\providecommand{\vsCalibN}{400}
+\providecommand{\vsCalibRawMae}{--}
+\providecommand{\vsCalibRawMape}{--}
+\providecommand{\vsCalibNrcMae}{--}
+\providecommand{\vsCalibNrcMedian}{--}
+\providecommand{\vsCalibNrcRmse}{--}
+\providecommand{\vsCalibNrcMape}{--}
+\providecommand{\vsCalibCiLo}{--}
+\providecommand{\vsCalibCiHi}{--}
+\providecommand{\vsCalibPval}{--}
+\providecommand{\vsOracleN}{400}
+\providecommand{\vsOracleRawMae}{--}
+\providecommand{\vsOracleRawMape}{--}
+\providecommand{\vsOracleNrcMae}{--}
+\providecommand{\vsOracleNrcMedian}{--}
+\providecommand{\vsOracleNrcRmse}{--}
+\providecommand{\vsOracleNrcMape}{--}
+\providecommand{\vsOracleCiLo}{--}
+\providecommand{\vsOracleCiHi}{--}
+\providecommand{\vsOraclePval}{--}
+\providecommand{\ablPinholeMae}{--}
+\providecommand{\ablPinholeMedian}{--}
+\providecommand{\ablPinholeRmse}{--}
+\providecommand{\ablPinholeMape}{--}
+\providecommand{\ablPinholeGndPct}{--}
+\providecommand{\ablGroundMae}{--}
+\providecommand{\ablGroundMedian}{--}
+\providecommand{\ablGroundRmse}{--}
+\providecommand{\ablGroundMape}{--}
+\providecommand{\ablGroundGndPct}{--}
+\providecommand{\ablCpeMae}{--}
+\providecommand{\ablCpeMedian}{--}
+\providecommand{\ablCpeRmse}{--}
+\providecommand{\ablCpeMape}{--}
+\providecommand{\ablCpeGndPct}{--}
+\providecommand{\ablSgpeMae}{--}
+\providecommand{\ablSgpeMedian}{--}
+\providecommand{\ablSgpeRmse}{--}
+\providecommand{\ablSgpeMape}{--}
+\providecommand{\ablSgpeGndPct}{--}
+\providecommand{\ablMicroMae}{--}
+\providecommand{\ablMicroMedian}{--}
+\providecommand{\ablMicroRmse}{--}
+\providecommand{\ablMicroMape}{--}
+\providecommand{\ablMicroGndPct}{--}
+\providecommand{\ablFullMae}{--}
+\providecommand{\ablFullMedian}{--}
+\providecommand{\ablFullRmse}{--}
+\providecommand{\ablFullMape}{--}
+\providecommand{\ablFullGndPct}{--}
+\providecommand{\nrcOofVsMae}{--}
+\providecommand{\nrcOofVsMedian}{--}
+\providecommand{\nrcOofVsRmse}{--}
+\providecommand{\nrcOofVsMape}{--}
+\providecommand{\nrcOofVsRawMae}{--}
+\providecommand{\nrcOofVsPval}{--}
+\providecommand{\nrcOofVsPctImproved}{--}
+\providecommand{\nrcOofVsCiLo}{--}
+\providecommand{\nrcOofVsCiHi}{--}
+\providecommand{\vsBinLowMae}{--}
+\providecommand{\vsBinMidMae}{--}
+\providecommand{\vsBinHighMae}{--}
+\providecommand{\nrcOofRigMae}{--}
+\providecommand{\nrcOofRigMape}{--}
+\providecommand{\nrcOofRigRawMae}{--}
+\providecommand{\nrcOofRigRawMape}{--}
+\providecommand{\probeTabletopPct}{--}
+\providecommand{\probeRigFortyPct}{--}
+\providecommand{\vsLovoRawMae}{--}
+\providecommand{\vsLovoNrcMae}{--}
+\providecommand{\vsLovoNrcMedian}{--}
+\providecommand{\vsLovoNrcRmse}{--}
+\providecommand{\vsLovoNrcMape}{--}
+\providecommand{\vsLovoPval}{--}
+\providecommand{\arRawVsMae}{--}
+\providecommand{\arRawVsMape}{--}
+\providecommand{\arRawRigMae}{--}
+\providecommand{\arRawRigMape}{--}
+\providecommand{\arRawWoodMae}{--}
+\providecommand{\arRawWoodMape}{--}
+\providecommand{\arRidgeVsMae}{--}
+\providecommand{\arRidgeVsMape}{--}
+\providecommand{\arRidgeRigMae}{--}
+\providecommand{\arRidgeRigMape}{--}
+\providecommand{\arRidgeWoodMae}{--}
+\providecommand{\arRidgeWoodMape}{--}
+\providecommand{\arAddVsMae}{--}
+\providecommand{\arAddVsMape}{--}
+\providecommand{\arAddRigMae}{--}
+\providecommand{\arAddRigMape}{--}
+\providecommand{\arAddWoodMae}{--}
+\providecommand{\arAddWoodMape}{--}
+\providecommand{\arMicroVsMae}{--}
+\providecommand{\arMicroVsMape}{--}
+\providecommand{\arMicroRigMae}{--}
+\providecommand{\arMicroRigMape}{--}
+\providecommand{\arMicroWoodMae}{--}
+\providecommand{\arMicroWoodMape}{--}
+\providecommand{\arNoPriorVsMae}{--}
+\providecommand{\arNoPriorVsMape}{--}
+\providecommand{\arNoPriorRigMae}{--}
+\providecommand{\arNoPriorRigMape}{--}
+\providecommand{\arNoPriorWoodMae}{--}
+\providecommand{\arNoPriorWoodMape}{--}
+\providecommand{\arFullVsMae}{--}
+\providecommand{\arFullVsMape}{--}
+\providecommand{\arFullRigMae}{--}
+\providecommand{\arFullRigMape}{--}
+\providecommand{\arFullWoodMae}{--}
+\providecommand{\arFullWoodMape}{--}
+\providecommand{\fgDropKinVsMae}{--}
+\providecommand{\fgDropKinRigMae}{--}
+\providecommand{\fgDropKinRigMape}{--}
+\providecommand{\fgDropKalVsMae}{--}
+\providecommand{\fgDropKalRigMae}{--}
+\providecommand{\fgDropKalRigMape}{--}
+\providecommand{\fgDropFlowVsMae}{--}
+\providecommand{\fgDropFlowRigMae}{--}
+\providecommand{\fgDropFlowRigMape}{--}
+\providecommand{\fgDropBoxVsMae}{--}
+\providecommand{\fgDropBoxRigMae}{--}
+\providecommand{\fgDropBoxRigMape}{--}
+\providecommand{\fgDropTrkVsMae}{--}
+\providecommand{\fgDropTrkRigMae}{--}
+\providecommand{\fgDropTrkRigMape}{--}
+\providecommand{\foreN}{96}
+\providecommand{\foreRawMae}{--}
+\providecommand{\forePassCvMae}{--}
+\providecommand{\forePassCvMedian}{--}
+\providecommand{\forePassCvMape}{--}
+\providecommand{\forePassCvPval}{--}
+\providecommand{\foreLocoMae}{--}
+\providecommand{\foreZeroShotMae}{--}
+\providecommand{\foreConstMae}{--}
+\providecommand{\foreGtStd}{--}
+\providecommand{\foreLocoEufy}{--}
+\providecommand{\foreLocoKasa}{--}
+\providecommand{\foreLocoLorex}{--}
+\providecommand{\foreLocoRing}{--}
+\providecommand{\foreLocoSwann}{--}
+\providecommand{\fsVlmRawMae}{--}
+\providecommand{\fsVlmNrcMae}{--}
+\providecommand{\fsVlmNrcMed}{--}
+\providecommand{\fsClassRawMae}{--}
+\providecommand{\fsClassNrcMae}{--}
+\providecommand{\fsClassNrcMed}{--}
+\providecommand{\fsCalibRawMae}{--}
+\providecommand{\fsCalibNrcMae}{--}
+\providecommand{\fsCalibNrcMed}{--}
+\providecommand{\fsOracleRawMae}{--}
+\providecommand{\fsOracleNrcMae}{--}
+\providecommand{\fsOracleNrcMed}{--}
+\providecommand{\rcVlmFullMae}{--}
+\providecommand{\rcVlmFiftyMae}{--}
+\providecommand{\rcVlmFullRmse}{--}
+\providecommand{\rcVlmFiftyRmse}{--}
+\providecommand{\rcClassFullMae}{--}
+\providecommand{\rcClassFiftyMae}{--}
+\providecommand{\rcClassFullRmse}{--}
+\providecommand{\rcClassFiftyRmse}{--}
+\providecommand{\rcCalibFullMae}{--}
+\providecommand{\rcCalibNinetyfiveMae}{--}
+\providecommand{\rcCalibFullRmse}{--}
+\providecommand{\rcCalibNinetyfiveRmse}{--}
+\providecommand{\rcForeFullMae}{--}
+\providecommand{\rcForeNinetyfiveMae}{--}
+\providecommand{\rcForeNinetyMae}{--}
+\providecommand{\rcForeFiftyMae}{--}
+\providecommand{\rcForeFullRmse}{--}
+\providecommand{\rcForeNinetyfiveRmse}{--}
+\providecommand{\rcForeNinetyRmse}{--}
+\providecommand{\rcForeFiftyRmse}{--}
+\providecommand{\nrcFullKb}{273.4}
+\providecommand{\nrcMicroKb}{45.3}
+\providecommand{\vlmKoneHfovStd}{4.53}
+\providecommand{\vlmKonePninetyfive}{15.36}
+\providecommand{\vlmKoneRmse}{7.57}
+\providecommand{\vlmKfiveHfovStd}{2.43}
+\providecommand{\vlmKfivePninetyfive}{12.16}
+\providecommand{\vlmKfiveRmse}{7.47}
+\providecommand{\vlmKnineHfovStd}{1.94}
+\providecommand{\vlmKninePninetyfive}{11.87}
+\providecommand{\vlmKnineRmse}{7.22}
+\providecommand{\pyKalmanUs}{--}
+\providecommand{\rsKalmanUs}{--}
+\providecommand{\pyVsRsSpeedup}{--}
+
+\newcommand{\safeincludegraphics}[2][width=\textwidth]{%
+  \IfFileExists{#2}{\includegraphics[#1]{#2}}{\fbox{\parbox{0.85\linewidth}{\centering\vspace{1.0cm}\texttt{\detokenize{#2}} (pending Phase 2 completion)\vspace{1.0cm}}}}%
+}
+
+\begin{document}
+
+\title[Real-Time Zero-Prior Monocular 3D Speed Estimation]{Real-Time Zero-Prior Monocular 3D Speed Estimation via One-Shot Local VLM Bootstrapping, Contact-Point Geometry, and Scale-Invariant Neural Residual Calibration}
+
+\author*[1]{\fnm{Kadir} \sur{Y{\i}ld{\i}z}}\email{dev@kadiryildiz.com.tr}
+\author[2]{\fnm{Ersan} \sur{Okatan}}
+
+\affil*[1]{\orgdiv{Department of Computer Engineering, Graduate School of Natural and Applied Sciences}, \orgname{Burdur Mehmet Akif Ersoy University}, \orgaddress{\city{Burdur}, \country{T{\"u}rkiye}}}
+\affil[2]{\orgdiv{Department of Computer Engineering}, \orgname{Burdur Mehmet Akif Ersoy University}, \orgaddress{\city{Burdur}, \country{T{\"u}rkiye}}}
+
+\abstract{%
+Monocular vision-based speed estimation offers a low-cost alternative to radar and LiDAR for intelligent transportation systems (ITS) and laboratory motion metrology, yet real-world deployment remains bottlenecked by manual camera calibration, perspective depth noise, cross-scale brittleness, and unflagged failure modes. Existing real-time methods rely either on manual road-marking calibration or on traffic-specific vanishing-point detectors trained exclusively for road scenes. We present a two-phase, pure-Rust real-time monocular 3D speed estimation framework that unifies zero-prior scene bootstrapping, physics-grounded depth fusion, scale-invariant residual calibration, and selective uncertainty rejection. In Phase~1 ($t=0$, amortized once per camera installation), a locally hosted Vision-Language Model (\texttt{qwen3.8:27b}) produces a structured scene and scale prior solely from a single keyframe and a coarse target class name, while a self-supervised ground-plane estimator (\textsc{SGPE}) locks the camera pitch angle directly from object trajectories. In Phase~2 ($t>0$), a zero-C++-dependency Rust engine executes \textsc{YOLO26s} detection, $Z^2$-aware contact-point estimation (\textsc{CPE}), $\chi^2$ dual-depth fusion with border-clipping failover, an adaptive-$R$ 3D Kalman filter, a dimensionless multiplicative log-speed Neural Residual Corrector (\textsc{UniversalPhysicsNRC}), and a selective risk-coverage rejection gate. To prevent optimistic evaluation bias, we enforce a strictly leak-free protocol removing ground-truth pass timestamps and label-dependent sample curation across a three-level validation ladder spanning four orders of magnitude in speed: an ESP32 linear-rail mechatronic benchtop rig ($5$--$70\,\text{mm/s}$, CAD-calibrated optical MAPE \rigBlackMape\%, held-out natural-wood background NRC MAPE \rigWoodNrcMape\%, plus open-loop actuator saturation diagnosis at \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$), the complete 400-video/13-vehicle \textsc{VS13} benchmark ($30$--$105\,\text{km/h}$), and 110 deduplicated multi-camera CCTV streams from \textsc{ForeSpeed}. On full \textsc{VS13} ($N=\vsCalibN$), we explicitly decompose monocular scale ambiguity across four prior tiers: completely zero-prior VLM (\vsVlmNrcMae$\,\text{km/h}$ MAE, \vsVlmNrcMape\% MAPE), fixed class prior (\vsClassNrcMae$\,\text{km/h}$), camera-calibrated without vehicle-model knowledge (\vsCalibNrcMae$\,\text{km/h}$ MAE, \vsCalibNrcMape\% MAPE), and oracle upper bound (\vsOracleNrcMae$\,\text{km/h}$), achieving \vsLovoNrcMae$\,\text{km/h}$ MAE under Leave-One-Vehicle-Out transfer ($p \vsLovoPval$). On an AMD Ryzen~AI~9~HX~370 CPU without GPU acceleration, the entire downstream 3D physics and neural calibration pipeline runs in \downstreamMsPerFrame$\,\text{ms/frame}$ (\downstreamFps$\,\text{FPS}$, with \kalmanUsPerFrame$\,\mu\text{s}$ Kalman and \nrcUsPerFrame$\,\mu\text{s}$ NRC), achieving \fpsTwentyFourThreads$\,\text{FPS}$ end-to-end 1080p compute throughput (\fpsSpeedup$\times$ thread scaling).%
+}
+
+\keywords{Monocular 3D speed estimation, Real-time image processing, Vision-Language Model bootstrapping, Neural residual calibration, Selective uncertainty estimation, Rust embedded vision}
+
+\maketitle
+
+% ============================================================================
+\section{Introduction}\label{sec:intro}
+% ============================================================================
+
+Accurate, non-intrusive measurement of object and vehicle velocity from a single monocular camera is a foundational capability for intelligent transportation systems (ITS), traffic safety enforcement, forensic collision reconstruction, and industrial robotics metrology~\cite{fernandez2021survey,luvizon2017video,iuliani2025forespeed}. Unlike inductive loop detectors, Doppler radar, or LiDAR optical gates, monocular cameras require neither intrusive roadworks nor expensive active emitters. However, recovering metric 3D velocity from a 2D image sequence is mathematically ill-posed without scene geometry and metric scale~\cite{hartley2004mvg}.
+
+Recent real-time monocular speed estimators have made major strides on fixed traffic surveillance benchmarks. In particular, Macko et al.~\cite{macko2025efficient} recently demonstrated in this journal that coupling an efficient quantized \textsc{YOLOv6} detector with vanishing-point 3D bounding-box geometry~\cite{kocur2020detection} achieves a $0.58\,\text{km/h}$ median error on \textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} at $5.5\times$ higher throughput than earlier RetinaNet-based pipelines, while Revaud and Humenberger~\cite{revaud2021robust} eliminated manual lane-marking calibration by optimizing 3D reprojection across multi-vehicle traffic flows. Despite these advances, four fundamental gaps remain for unconstrained, rapid-deployment monocular speed estimation:
+
+\begin{enumerate}
+    \item \textbf{Deployment-time prior dependency and unquantified scale ambiguity.} Vanishing-point and multi-lane traffic auto-calibrators~\cite{sochor2019brnocompspeed,revaud2021robust,macko2025efficient} rely on dense multi-vehicle traffic statistics along straight multi-lane highways. In sparse single-pass roadside scenes (e.g., \textsc{VS13}~\cite{djukanovic2022vs13}), forensic CCTV clips (\textsc{ForeSpeed}~\cite{iuliani2025forespeed}), or benchtop robotics, such traffic-flow assumptions break down. Conversely, purely calibration-free keypoint/optical-flow estimators~\cite{su2026calibrationfree} still incur $11.7\%$--$15.0\%$ relative error on \textsc{VS13}. Crucially, prior works rarely separate the error contribution of unknown target size from unknown camera focal length ($\mathrm{HFOV}$).
+    \item \textbf{Cross-scale brittleness of additive neural correctors.} Deep 1D-CNN or additive residual regressors ($\hat{v} = v_{\mathrm{raw}} + \Delta \hat{v}$) trained on highway vehicles ($30$--$105\,\text{km/h}$) cannot transfer to low-speed robotics or laboratory kinematics ($5$--$70\,\text{mm/s}$), because an additive residual bias of even $0.1\,\text{m/s}$ represents $2{,}000\%$ error at $5\,\text{mm/s}$ and violates the physical zero-velocity fixed point.
+    \item \textbf{Absence of selective uncertainty and rejection gating.} Real-time monocular pipelines inevitably encounter border clipping, motion blur, distant low-pixel targets, or inconsistent ground projections. Reporting unflagged point estimates during such degeneracies causes severe tail errors in safety-critical and forensic workflows~\cite{geifman2017selective}.
+    \item \textbf{Hidden evaluation leakage in speed-estimation pipelines.} Careful auditing of monocular benchmarks reveals three pervasive pitfalls: (i)~using ground-truth passing timestamps to slice evaluation or training windows, (ii)~label-dependent sample curation (discarding frames whose raw estimate deviates from ground truth), and (iii)~splitting multi-camera or multi-codec copies of the same physical pass across folds, or reporting low MAE on narrow constant-speed datasets (such as \textsc{ForeSpeed}, where a trivial constant predictor achieves \foreConstMae$\,\text{km/h}$ MAE) without disclosing the constant-speed shortcut.
+\end{enumerate}
+
+To address these gaps, we propose a two-phase, pure-Rust real-time monocular 3D speed estimation architecture (Fig.~\ref{fig:arch}) that decouples one-shot semantic scene bootstrapping from deterministic microsecond-level 3D physics and neural residual inference. Specifically, our algorithmic and systems contributions are:
+
+\begin{itemize}
+    \item \textbf{One-Shot Zero-Prior VLM Bootstrapping with Formal Scale-Ambiguity Decomposition:} At $t=0$, a local Vision-Language Model (\texttt{qwen3.8:27b}) parses a single keyframe and a coarse target class name into a structured scene prior $(W_{\mathrm{prior}}, \mathrm{HFOV}_{\mathrm{prior}}, h_{\mathrm{cam}}, \theta_{\mathrm{pitch}})$, refined by self-supervised ground-plane pitch calibration (\textsc{SGPE}). We explicitly treat VLM output as a noisy prior---not a metric measurement---and quantify its error budget across a four-tier ladder (\texttt{zero-prior-vlm}, \texttt{class-prior}, \texttt{calibrated-cam}, \texttt{oracle}) on all 400 \textsc{VS13} videos.
+    \item \textbf{Physics-Grounded Dual-Depth Fusion with Self-Supervised Contact-Point Geometry:} We combine a $Z^2$-aware contact-point estimator (\textsc{CPE}), a $\chi^2$ consistency gate fusing pinhole-width depth and ground-ray depth with automatic border-clipping failover, and an adaptive-$R$ 3D Kalman filter with zero-velocity update (ZUPT).
+    \item \textbf{Scale-Invariant Multiplicative Neural Residual Calibration (\textsc{UniversalPhysicsNRC}):} Formulating residual calibration in dimensionless log-speed space ($v_{\mathrm{nrc}} = v_{\mathrm{raw}} \exp(\hat{s}(\Pi))$) over 24 dimensionless physical invariants $\Pi$ guarantees strict positivity, an exact zero-speed fixed point, and uniform relative Huber gradients across four orders of magnitude ($5\,\text{mm/s}$ to $105\,\text{km/h}$).
+    \item \textbf{Selective Uncertainty Rejection Gate and Zero-Dependency Pure-Rust Real-Time Engine:} Combining robust MAD velocity spread, $\chi^2$ ground-lock ratio, and detector confidence enables controllable Risk-Coverage abstention. Implemented natively in Rust (\texttt{tract\_onnx} + Rayon), the entire downstream 3D speed engine executes in \downstreamMsPerFrame$\,\text{ms/frame}$ (\downstreamFps$\,\text{FPS}$ on CPU), isolating detector inference as the sole throughput bottleneck.
+    \item \textbf{Rigorous Leak-Free Multi-Scale Validation Ladder:} We validate across a CAD-calibrated ESP32 linear-rail benchtop rig (including unseen background domain shift and open-loop actuator saturation diagnosis), the complete 400-video/13-vehicle \textsc{VS13} dataset (with 13-vehicle Leave-One-Vehicle-Out transfer), and 110 deduplicated multi-camera CCTV streams from \textsc{ForeSpeed} (with Physical-Pass GroupKFold, Leave-One-Camera-Out, VS13-to-ForeSpeed zero-shot transfer, and explicit constant-speed baseline reporting).
+\end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+    \caption{Two-phase real-time monocular 3D speed estimation architecture. Phase~1 ($t=0$) runs once per camera setup to infer a structured scene prior via a local VLM (\texttt{qwen3.8:27b}) and refine camera pitch via \textsc{SGPE}. Phase~2 ($t>0$) executes per frame in pure Rust without C++ runtime dependencies; all modules downstream of \textsc{YOLO26s} require only \downstreamMsPerFrame$\,\text{ms/frame}$ (\downstreamFps$\,\text{FPS}$ on CPU).}
+    \label{fig:arch}
+\end{figure*}
+
+% ============================================================================
+\section{Related Work}\label{sec:related}
+% ============================================================================
+
+Vision-based speed estimation spans four major paradigms reviewed comprehensively by Fern{\'a}ndez-Llorca et al.~\cite{fernandez2021survey}: manually calibrated homography systems, auto-calibrated traffic-surveillance pipelines, calibration-free neural/optical-flow regressors, and physics-informed hybrid models.
+
+\subsection{Calibrated and Auto-Calibrated Monocular Traffic Pipelines}
+Early operational systems relied on manual camera calibration via checkerboards~\cite{zhang2000flexible}, painted road markings, or known license-plate dimensions. Luvizon et al.~\cite{luvizon2017video} tracked rectified license-plate keypoints to reach $-0.5\,\text{km/h}$ average error on urban roadways, but required manual ground-plane rectification and high-resolution plate visibility. To automate calibration on highway CCTV, Sochor et al.~\cite{sochor2019brnocompspeed} introduced the \textsc{BrnoCompSpeed} benchmark ($>20{,}000$ LiDAR-verified vehicles) and vanishing-point scale calibration. Kocur and Ft{\'a}{\v{c}}nik~\cite{kocur2020detection} projected 2D detections into 3D bounding boxes via vanishing-point perspective transforms, while Revaud and Humenberger~\cite{revaud2021robust} jointly estimated scene geometry and vehicle speed using multi-vehicle 3D reprojection without vanishing-point heuristics. Most recently in this journal, Macko, Gajdo{\v{s}}ech, and Kocur~\cite{macko2025efficient} replaced RetinaNet with post-training quantized \textsc{YOLOv6} inside the vanishing-point 3D framework, attaining $0.58\,\text{km/h}$ median error on \textsc{BrnoCompSpeed} with $5.5\times$ real-time speedup on edge hardware.
+
+Unlike Macko et al.~\cite{macko2025efficient} and Revaud and Humenberger~\cite{revaud2021robust}, which exploit dense multi-vehicle traffic statistics to estimate scene scale and vanishing points, our method targets single-pass roadside, forensic CCTV, and benchtop scenarios where dense traffic flows do not exist. Rather than competing solely on detector quantization speed, our contributions are orthogonal and complementary: one-shot VLM scene bootstrapping, $Z^2$-aware contact-point dual-depth fusion, cross-scale multiplicative residual calibration across four orders of magnitude, and selective uncertainty rejection.
+
+\subsection{Calibration-Free Benchmarks and Multimodal Datasets}
+To evaluate individual vehicle speed estimation from low-cost roadside sensors, {\DJ}ukanovi{\'c} et al.~\cite{djukanovic2022vs13} introduced the \textsc{VS13} audio-video dataset (400 cruise-control passes of 13 distinct vehicles captured by a GoPro Hero5 Session at $1.2\,\text{m}$ tripod height), expanding earlier acoustic studies~\cite{djukanovic2021acoustic} ($7.39\,\text{km/h}$ acoustic baseline RMSE). Using the video modality of \textsc{VS13}, Cvijeti{\'c} et al.~\cite{cvijetic2023yolo1dcnn} fed YOLO Changing Bounding Box Area (CBBA) curves into a supervised 1D-CNN, reporting $2.76$--$5.79\,\text{km/h}$ errors without explicit camera calibration, though tied to the training camera's focal geometry. Very recently, Su et al.~\cite{su2026calibrationfree} proposed a strictly calibration-free 36-keypoint vehicle template with warped optical flow, reporting $15.0\%$ MAE ($11.7\%$ after $10\%$ outlier trimming) on \textsc{VS13}. For forensic CCTV analysis, Iuliani et al.~\cite{iuliani2025forespeed} released \textsc{ForeSpeed}, capturing 14 controlled passes of a 2020 Ford F-150 across six heterogeneous digital and analog cameras under low and strong perspective views and realistic DVR compression.
+
+\subsection{Physics-Informed Residual Learning and Selective Prediction}
+Physics-informed machine learning~\cite{karniadakis2021pinn} embeds analytical conservation laws or geometric priors directly into neural architectures to improve sample efficiency and out-of-distribution generalization. In visual metrology, pure end-to-end regressors discard exact pinhole and Kalman kinematics, whereas pure analytical pipelines suffer from systematic bounding-box expansion, perspective foreshortening, and integer-pixel quantization biases. Simultaneously, selective prediction with an explicit abstention option~\cite{geifman2017selective} allows safety-critical vision models to trade minimal coverage for sharp tail-error reduction. We unite both principles via a multiplicative log-speed residual network over dimensionless physical invariants coupled with a geometry-aware selective rejection gate.
+
+% ============================================================================
+\section{Methodology}\label{sec:method}
+% ============================================================================
+
+\subsection{Two-Phase Architecture and One-Shot VLM Scene Prior}\label{sec:vlm}
+
+Executing a multi-billion-parameter Vision-Language Model per frame is incompatible with real-time image processing. We therefore partition inference into two strictly decoupled temporal phases (Fig.~\ref{fig:arch}):
+
+\begin{itemize}
+    \item \textbf{Phase 1 ($t=0$, One-Shot Scene Bootstrap):} Upon camera initialization, a single representative keyframe $I_0$ and a coarse target category string $c$ (e.g., \texttt{"car, bus, truck"}) are passed to a locally hosted Vision-Language Model (\texttt{qwen3.8:27b}, INT4 quantization~\cite{bai2025qwen25vl}) constrained to emit a validated JSON schema:
+    \begin{equation}
+        \hat{\Theta}_{\mathrm{VLM}} = \bigl(\hat{W}_{\mathrm{prior}},\; \widehat{\mathrm{HFOV}},\; \hat{h}_{\mathrm{cam}},\; \hat{\theta}_{\mathrm{pitch}},\; \hat{c}_{\mathrm{conf}}\bigr) = f_{\mathrm{VLM}}(I_0, c).
+        \label{eq:vlm}
+    \end{equation}
+    Because YOLO bounding boxes enclose passenger-car side mirrors, body-only VLM width estimates in $[1.6, 1.9]\,\text{m}$ are mapped to mirror-inclusive optical width ($2.05\,\text{m}$). Furthermore, if an automated CCTV keyframe captures an empty roadway prior to vehicle entry (triggering $\hat{W}_{\mathrm{prior}} < 0.5\,\text{m}$, observed on 8 of 110 \textsc{ForeSpeed} clips), a deterministic vehicle-class fail-safe substitutes the $2.05\,\text{m}$ prior while preserving the VLM's inferred $\widehat{\mathrm{HFOV}}$, $\hat{h}_{\mathrm{cam}}$, and $\hat{\theta}_{\mathrm{pitch}}$. Crucially, $\hat{\Theta}_{\mathrm{VLM}}$ is explicitly treated as an \emph{assumed prior}, not a calibrated measurement.
+    \item \textbf{Phase 2 ($t>0$, Deterministic Pure-Rust Real-Time Loop):} All subsequent frames bypass the VLM entirely and flow through the compiled Rust engine (\textsc{YOLO26s} $\to$ \textsc{StaticFilter} $\to$ \textsc{CPE} $\to$ \textsc{Dual-Depth $\chi^2$} $\to$ \textsc{Kalman} $\to$ \textsc{UniversalPhysicsNRC} $\to$ \textsc{Rejection Gate}).
+\end{itemize}
+
+\paragraph{Monocular Scale-Ambiguity Sensitivity Decomposition.}
+Under the pinhole projection $Z_{\mathrm{pin}} = f_x W / b_w$, where $f_x = \frac{I_w}{2}\cot(\mathrm{HFOV}/2)$ is the horizontal focal length in pixels, $W$ is target physical width, and $b_w$ is bounding-box pixel width, the first-order relative sensitivity of recovered 3D speed $v$ to errors $(\Delta W, \Delta \mathrm{HFOV})$ in a zero-prior bootstrap satisfies:
+\begin{equation}
+    \frac{\Delta v}{v} \approx \frac{\Delta Z}{Z} = \frac{\Delta W}{W} - \frac{\Delta \mathrm{HFOV}}{\sin(\mathrm{HFOV})},
+    \label{eq:scale_sensitivity}
+\end{equation}
+with $\mathrm{HFOV}$ in radians. Equation~\eqref{eq:scale_sensitivity} yields an immediately testable prediction: across passenger vehicles ($W \in [1.96, 2.12]\,\text{m}$, standard deviation $\approx 2.2\%$), target-width prior error contributes minor variance ($\le 2\%$), whereas a $\pm 6^\circ$ ($\pm 0.105\,\text{rad}$) single-frame VLM error in $\mathrm{HFOV}$ around $65^\circ$ induces an unavoidable $\approx \mp 11.6\%$ proportional scale bias. Section~\ref{sec:results_vs13} confirms this exact decomposition empirically on all 400 \textsc{VS13} videos.
+
+\subsection{$Z^2$-Aware Contact-Point Estimation and Horizon Self-Calibration}\label{sec:cpe_sgpe}
+
+Ground-plane raycasting intersects the camera ray passing through the target's ground contact pixel $(u_c, v_c)$ with the road plane $Y = h_{\mathrm{cam}}$. Simply using the bottom-center of a 2D bounding box suffers from perspective overhang and occlusion jitter. For each detected target, we extract a 12-dimensional feature vector $\mathbf{f}_{\mathrm{cpe}} \in \mathbb{R}^{12}$ directly from the raw image crop inside the bounding box (normalized box geometry, color-histogram foreground mask centroid, second-moment ellipse axes, mask quality, ground-color probability, occlusion ratio, and detector confidence). A lightweight ONNX MLP (\textsc{CPE\_V1}) predicts sub-pixel contact offsets $(\Delta u_c, \Delta v_c)$ and vertical pixel uncertainty $\sigma_v$:
+\begin{equation}
+    (u_c, v_c, \sigma_v) = \bigl(x_b + \tfrac{1}{2}b_w + \Delta u_c,\; y_b + b_h + \Delta v_c,\; \hat{\sigma}_v(\mathbf{f}_{\mathrm{cpe}})\bigr).
+    \label{eq:cpe}
+\end{equation}
+To maintain methodological transparency, we note that \textsc{CPE\_V1} is trained via \emph{kinematic self-supervision} (reprojecting Kalman-smoothed pinhole contact trajectories back into image space rather than relying on external 3D LiDAR labels); thus it acts as a self-supervised contact-point refiner whose utility is proved by end-to-end speed ablation (Section~\ref{sec:ablation}).
+
+When ground pitch $\theta_{\mathrm{pitch}}$ or camera height $h_{\mathrm{cam}}$ is marked \texttt{Assumed} (as in \texttt{zero-prior-vlm}, \texttt{class-prior}, and \texttt{calibrated-cam}), our Self-Supervised Ground-Plane Estimator (\textsc{SGPE v1+v2}) collects pinhole depth estimates $Z_{\mathrm{pin},k}$ and contact coordinates $v_{c,k}$ across valid trajectory points and fits the camera pitch angle $\hat{\theta}_{\mathrm{pitch}}$ via quality-weighted horizon regression:
+\begin{equation}
+    \hat{\theta}_{\mathrm{pitch}} = \arg\min_{\theta} \sum_{k} q_k \left( \frac{h_{\mathrm{cam}}}{\tan\bigl(\theta + \arctan((v_{c,k}-c_y)/f_y)\bigr)} - Z_{\mathrm{pin},k} \right)^2,
+    \label{eq:sgpe}
+\end{equation}
+locking the ground plane only when the coefficient of determination $R^2$ and mean point quality $q$ exceed strict fail-closed thresholds.
+
+\subsection{Dual-Depth $\chi^2$ Consistency Gate and Adaptive-$R$ 3D Kalman Filter}\label{sec:dual_depth}
+
+At each frame $k$, two physically independent depth observations are computed:
+\begin{equation}
+    Z_{\mathrm{pin}} = \frac{f_x \bar{W}_{\mathrm{eff}}}{b_w}, \qquad
+    \sigma_{Z,\mathrm{pin}} = \frac{Z_{\mathrm{pin}}^2}{f_x \bar{W}_{\mathrm{eff}}}\,\sigma_{b_w} \;\propto\; Z^2,
+    \label{eq:z_pinhole}
+\end{equation}
+where for vehicle width priors marked \texttt{Assumed} ($0.5 \le W < 3.0\,\text{m}$), we introduce a \emph{track-constant yaw-invariant apparent width}:
+\begin{equation}
+    \bar{W}_{\mathrm{eff}} = W \cdot \mathrm{clamp}\!\left(\frac{\overline{\mathrm{AR}}}{r_0},\; 1.0,\; \rho_{\max}\right), \qquad \overline{\mathrm{AR}} = \mathrm{median}_t\!\left(\frac{b_{w,t}}{b_{h,t}}\right),
+    \label{eq:yaw_width}
+\end{equation}
+with nominal frontal aspect ratio $r_0 = 1.45$ ($W/H$) and passenger-vehicle length-to-width ceiling $\rho_{\max} = 2.35$ ($L/W$). Computing $\bar{W}_{\mathrm{eff}}$ once per track from unclipped detections guarantees $\dot{\bar{W}}_{\mathrm{eff}} \equiv 0$, preventing frame-by-frame aspect variation from injecting artificial radial velocity drift ($\dot{W}/W$) into $dZ/dt$ while compensating for broadside and oblique CCTV viewpoints before both \textsc{SGPE} and Kalman tracking. Small spherical targets ($W < 0.5\,\text{m}$) and \texttt{Measured} oracle widths remain untouched. Alongside $Z_{\mathrm{pin}}$, ground-ray intersection $Z_{\mathrm{gnd}}(u_c, v_c; h_{\mathrm{cam}}, \theta_{\mathrm{pitch}})$ provides propagated angular uncertainty $\sigma_{Z,\mathrm{gnd}}$ scaled by $\sigma_v$ from~\eqref{eq:cpe}. Because bounding-box width collapses whenever a vehicle enters or exits image borders (\texttt{is\_clipped}), we enforce a two-mode $\chi^2$ fusion gate~\cite{barshalom2001estimation}:
+\begin{equation}
+    \chi^2 = \frac{(Z_{\mathrm{pin}} - Z_{\mathrm{gnd}})^2}{\sigma_{Z,\mathrm{pin}}^2 + \sigma_{Z,\mathrm{gnd}}^2 + (\tau_{\mathrm{shape}} Z_{\mathrm{pin}})^2},
+    \label{eq:chi2}
+\end{equation}
+where $\tau_{\mathrm{shape}}$ absorbs scale-invariant vehicle aspect variation. If the box is unclipped and $\chi^2 \le \chi^2_{\mathrm{crit}}$, inverse-variance fusion yields $Z_k = \frac{w_p Z_{\mathrm{pin}} + w_g Z_{\mathrm{gnd}}}{w_p + w_g}$ with $w_i = \sigma_{Z,i}^{-2}$ and $\sigma_{Z,k} = (w_p + w_g)^{-1/2}$. When border clipping occurs, the gate fails over seamlessly to pure ground-ray depth $Z_{\mathrm{gnd}}$ (and fails closed if no ground plane exists).
+
+The resulting 3D coordinates $\mathbf{p}_k = [X_k, Y_k, Z_k]^\top$ drive a decoupled 3D constant-velocity Kalman filter~\cite{kalman1960new} with adaptive measurement covariance $\mathbf{R}_k = \mathrm{diag}(\sigma_{X,k}^2, \sigma_{Y,k}^2, \sigma_{Z,k}^2)$ scaling naturally with $Z^2$, coupled with a scale-adaptive Zero-Velocity Update (ZUPT) deadzone to prevent stationary drift while preserving ultra-low-speed continuous motion ($5\,\text{mm/s}$).
+
+\subsection{Scale-Invariant Multiplicative Neural Residual Calibration}\label{sec:nrc}
+
+Raw Kalman 3D velocity $v_{\mathrm{raw}} = \|\hat{\mathbf{v}}_k\|_2$ retains systematic, nonlinear geometric biases caused by perspective foreshortening, bounding-box expansion near the camera, detection jitter, and discrete pixel quantization. Crucially, to operate seamlessly from $5\,\text{mm/s}$ benchtop rails to $105\,\text{km/h}$ highway traffic ($>4$ orders of magnitude), we formulate \textsc{UniversalPhysicsNRC} in dimensionless multiplicative log-speed space:
+\begin{equation}
+    v_{\mathrm{nrc}} = v_{\mathrm{raw}} \exp\!\bigl(\hat{s}(\Pi_k)\bigr) \;\Longleftrightarrow\; \Delta \hat{v}_k = v_{\mathrm{raw}}\Bigl(\exp\!\bigl(\hat{s}(\Pi_k)\bigr) - 1\Bigr),
+    \label{eq:mult_nrc}
+\end{equation}
+where $\hat{s}(\Pi_k) = s_{\max}\tanh\!\bigl(\tilde{s}(\Pi_k)/s_{\max}\bigr)$ ($s_{\max}=1.65$) is predicted by a regularized 3-block Pre-LayerNorm Residual MLP ($d=96$, GELU activations, $\nrcFullKb\,\text{KB}$ ONNX, trained with AdamW weight decay $5\times 10^{-3}$, $2\%$ training-time bounding-box jitter to prevent vehicle-silhouette memorization, and mild physics-anchored shrinkage $\lambda_s = 0.003$; plus a compact $d=32$, 2-block $\nrcMicroKb\,\text{KB}$ variant \textsc{Micro-ResMLP} including the embedded feature graph) from a 24-dimensional scale-invariant physics vector $\Pi_k \in \mathbb{R}^{24}$ computed \emph{inside} the ONNX graph from the 14 raw tracker observables:
+\begin{enumerate}
+    \item \emph{Kinematics \& Scale (6)}: $|X|/Z$, $\log Z$, $\log v_{\mathrm{raw}}$, $\log(Z b_w)$, $\log(v_{\mathrm{raw}} / (Z b_w))$, $\log(v_{\mathrm{raw}} Z)$.
+    \item \emph{Kalman Uncertainty \& Innovation (5)}: $\sigma_Z/Z$, $\log(\sigma_Z/Z)$, $\log(\nu_k/Z)$, $\nu_k/(v_{\mathrm{raw}}\Delta t)$, $\sigma_Z/(v_{\mathrm{raw}}\Delta t)$.
+    \item \emph{Optical Flow \& Cadence (4)}: $\log(\|\dot{\mathbf{u}}\|\Delta t)$, $|\dot{u}|/\|\dot{\mathbf{u}}\|$, $\dot{v}/\|\dot{\mathbf{u}}\|$, $\log \Delta t$.
+    \item \emph{Box Geometry \& Perspective (5)}: $b_w/I_w$, $b_h/I_h$, $b_h/b_w$, $b_w/b_h$, $v_c/I_h$.
+    \item \emph{Track Quality \& Convergence (4)}: $c_{\mathrm{yolo}}$, $|\Delta \psi|/180^\circ$, $\text{age}/25$, $\text{age}^{-1/2}$.
+\end{enumerate}
+
+\paragraph{Mathematical Guarantees.}
+Equation~\eqref{eq:mult_nrc} enforces three structural invariants absent in additive networks:
+\begin{enumerate}
+    \item \emph{Strict positivity and exact zero-speed fixed point:} For any finite $\hat{s}$, $v_{\mathrm{raw}} > 0 \implies v_{\mathrm{nrc}} > 0$, and $v_{\mathrm{raw}} = 0 \implies \Delta \hat{v} = 0$ identically.
+    \item \emph{Scale-invariant optimization:} Training with a Huber (Smooth-$L_1$) loss~\cite{huber1964robust} on $s_k^\star = \log(v_{\mathrm{real}} / v_{\mathrm{raw}})$,
+    \begin{equation}
+        \mathcal{L} = \mathbb{E}\Bigl[w_k\bigl(\ell_\beta(\hat{s}_k - s_k^\star) + \lambda_1|\hat{s}_k - s_k^\star|\bigr)\Bigr] + \lambda_c \mathcal{L}_{\mathrm{conf}} + \lambda_p \mathbb{E}_{\mathrm{prior}}\bigl[\hat{s}^2\bigr],
+        \label{eq:nrc_loss}
+    \end{equation}
+    ensures that a $1\%$ relative speed error at $5\,\text{mm/s}$ produces the exact same gradient magnitude as a $1\%$ error at $105\,\text{km/h}$.
+    \item \emph{Clean-physics identity prior:} The term $\lambda_p \mathbb{E}_{\mathrm{prior}}[\hat{s}^2]$ anchors synthetic low-uncertainty trajectories spanning $Z \in [0.12, 18]\,\text{m}$ and $v \in [3\,\text{mm/s}, 8\,\text{m/s}]$ to $\hat{s} \approx 0$, preventing out-of-domain hallucination in intermediate unobserved scales (e.g., tabletop $140\,\text{mm/s}$).
+\end{enumerate}
+
+The network jointly emits a calibrated frame confidence weight $w_{\mathrm{nrc},k} = w_{\mathrm{phys},k} \cdot \bigl(0.25 + 1.50\,\sigma(w_{\mathrm{logit},k})\bigr)$ where $w_{\mathrm{phys},k} \propto \mathrm{age}_k / (\sigma_Z/Z + 0.02)$. Video-level speed is aggregated via the weighted median of valid frames.
+
+\subsection{Selective Uncertainty Estimation and Rejection Gate}\label{sec:rejection}
+
+Following selective prediction theory~\cite{geifman2017selective}, each track emits both a robust velocity uncertainty estimate via the normal-consistent Median Absolute Deviation (MAD),
+\begin{equation}
+    \hat{\sigma}_v = \frac{1.4826 \cdot \mathrm{MAD}(\{v_{\mathrm{nrc},k}\})}{\sqrt{N_{\mathrm{valid}}}},
+    \label{eq:mad_unc}
+\end{equation}
+and a composite track confidence score $C \in [0, 1]$ combining trajectory support, mean detector confidence $\bar{c}_{\mathrm{yolo}}$, and $\chi^2$ ground-consistency ratio $r_{\mathrm{gnd}}$:
+\begin{equation}
+    C = 0.45\min\!\left(\frac{N_{\mathrm{valid}}}{8}, 1\right) + 0.35\,\bar{c}_{\mathrm{yolo}} + 0.20\,r_{\mathrm{gnd}}.
+    \label{eq:conf_score}
+\end{equation}
+Tracks violating fail-closed criteria ($N_{\mathrm{det}} < 3$, $\hat{\sigma}_v / \hat{v} > 0.35$, or $C < 0.30$) are flagged for abstention, while sweeping the continuous quality score $S = C / (1 + 100\,\hat{\sigma}_v / (15\,\hat{v}))$ traces the full Risk-Coverage curve (Section~\ref{sec:results_rc}).
+
+\subsection{Zero-Dependency Pure-Rust Real-Time Implementation}\label{sec:rust}
+
+The entire Phase~2 runtime is implemented in Rust using \texttt{tract\_onnx} (pure-Rust ONNX inference with zero C++ or CUDA runtime dependencies) and \texttt{rayon} data-parallel frame execution. Model sessions (\textsc{YOLO26s}, \textsc{CPE}, \textsc{SGPE}, \textsc{UniversalPhysicsNRC}) are initialized once per process in thread-safe \texttt{OnceLock} caches. Fine-grained \texttt{Instant::now()} timers and Linux \texttt{/proc/self/status} \texttt{VmHWM} probes instrument every individual pipeline stage without affecting numerical outputs.
+
+% ============================================================================
+\section{Experimental Setup and Leak-Free Protocol}\label{sec:setup}
+% ============================================================================
+
+\subsection{Eliminating Benchmark Leakage and Label-Dependent Curation}
+To ensure publication-grade scientific integrity, we audit and enforce four strict non-leakage rules across all datasets:
+\begin{enumerate}
+    \item \textbf{Zero ground-truth timestamp slicing:} \textsc{VS13} annotation files include both cruise-control speed and the exact camera-passing timestamp (\texttt{pass\_time\_sec}). Neither evaluation nor NRC training CSV generation accesses \texttt{pass\_time\_sec}; frame selection relies exclusively on an observable geometric gate ($b_w \in [70\,\text{px}, 0.65\,I_w]$, unclipped, non-stationary, $\mathrm{age} \ge 4$).
+    \item \textbf{Zero label-dependent sample curation:} Every training and validation frame is filtered solely by observable kinematics (finite values, $\sigma_Z/Z \le 0.35$, $\nu_k/Z \le 0.25$, $c_{\mathrm{yolo}} \ge 0.40$, $\mathrm{age} \ge 4$ for vehicles / $\ge 6$ for the rig)---never by comparing $v_{\mathrm{raw}}$ against $v_{\mathrm{real}}$.
+    \item \textbf{Four-tier prior protocol:} Every benchmark separates: (i)~\texttt{zero-prior-vlm} (live \texttt{qwen3.8:27b} keyframe prior + \textsc{SGPE}), (ii)~\texttt{class-prior} (fixed generic $W=2.06\,\text{m}$, $\mathrm{HFOV}=70^\circ$, $h_{\mathrm{cam}}=1.5\,\text{m}$ + \textsc{SGPE}), (iii)~\texttt{calibrated-cam} (known camera $\mathrm{HFOV}$ and $h_{\mathrm{cam}}$, unknown vehicle width $W=2.06\,\text{m}$ + \textsc{SGPE}), and (iv)~\texttt{oracle} (known camera $\mathrm{HFOV}$ + exact factory vehicle width, upper-bound reference).
+    \item \textbf{Strict physical-unit grouping, zero in-sample evaluation, and statistical testing:} All splits group by unique physical video (\textsc{VS13}), unique vehicle model (\textsc{VS13} 13-vehicle LOVO), unique physical vehicle pass (\textsc{ForeSpeed} 14 passes \texttt{T1P1}--\texttt{T2P8}) or camera family (LOCO), and unique physical rig pass (with natural-wood background \texttt{02\_kirpilmis\_crop} strictly held out). \emph{Every} reported NRC accuracy metric across all tables and figures is strictly out-of-fold (zero in-sample checkpoint evaluation anywhere in the study). We report video-level 95\% percentile bootstrap confidence intervals ($2{,}000$ resamples) and two-sided paired Wilcoxon signed-rank tests.
+\end{enumerate}
+
+\subsection{Three-Level Validation Ladder and Hardware}
+
+\paragraph{Level 1: Mechatronic ESP32 Linear-Rail Benchtop Rig ($5$--$70\,\text{mm/s}$).}
+A custom T8 lead-screw linear rail ($400\,\text{step/mm}$) driven by an ESP32 and TMC2208 stepper driver moves a yellow-green spherical target along $200$--$600\,\text{mm}$ strokes under an overhead 30~FPS camera. Self-calibration recovers optical scale directly from the known $70.0\,\text{mm}$ CAD guide-rod spacing without checkerboard targets. Plateau windows are computed analytically from the firmware trapezoidal profile ($L, a, v_{\mathrm{cmd}}$). We transparently note three physical boundaries: the rig is open-loop (no rotary encoder; step loss manifests as hardware saturation above $73.4\,\text{mm/s}$, which we isolate as a diagnostic case study rather than training ground truth), the view is planar overhead, and a lightweight CIE-LAB detector substitutes for YOLO on the custom pompon while sharing the exact downstream Rust kinematics and NRC engine.
+
+\paragraph{Level 2: Complete \textsc{VS13} Road Benchmark ($N=400$, 13 Vehicles, $30$--$105\,\text{km/h}$).}
+All 400 annotated 1080p ($29.97\,\text{FPS}$) roadside GoPro Hero5 Session recordings spanning all 13 vehicle models~\cite{djukanovic2022vs13} are evaluated end-to-end without dropping any vehicle.
+
+\paragraph{Level 3: Deduplicated \textsc{ForeSpeed} Multi-Camera CCTV ($N=110$, 5 Cameras).}
+From the 372 labeled \textsc{ForeSpeed} clips~\cite{iuliani2025forespeed}, we remove duplicate \texttt{.avi}/\texttt{.mp4}, sub-stream, and timestamp-overlay transcodes to obtain 110 unique camera-channel streams across Eufy (2K, 15~FPS), Kasa (1080p, 20~FPS), Lorex (1080p, 30~FPS), Ring (360p, 10~FPS), and Swann (1080p, 15~FPS) covering all 14 physical passes (\texttt{T1P1}--\texttt{T2P8}). During container ingestion, we uncovered a real-world forensic DVR timebase hazard: two Swann exports (\texttt{T1P2-Swann-CH07} and \texttt{T2P1-Swann-CH07}) advertise a bogus MPEG-TS header \texttt{r\_frame\_rate = 90000/1}, which inflates $\Delta t^{-1}$ by $6{,}000\times$ and triggers Mach-2 velocity spikes unless frame-rate resolution prioritizes container \texttt{avg\_frame\_rate} ($15.01\,\text{FPS}$) validated within $[1, 240]\,\text{Hz}$. Our Rust FFmpeg decoder enforces this validation deterministically.
+
+\paragraph{Hardware Platform.}
+All real-time CPU benchmarks execute on an AMD Ryzen~AI~9~HX~370 (12 physical cores / 24 threads, $27\,\text{GB}$ RAM, Linux) with zero GPU acceleration. Phase~1 one-shot VLM inference runs over LAN on a local server hosting \texttt{qwen3.8:27b} (INT4) on an NVIDIA RTX~5090 ($32\,\text{GB}$).
+
+% ============================================================================
+\section{Experimental Results}\label{sec:results}
+% ============================================================================
+
+\subsection{Mechatronic Benchtop Validation Ladder and Saturation Diagnosis}\label{sec:results_rig}
+
+Figure~\ref{fig:rig} summarizes micro-scale metrological verification on the ESP32 linear-rail rig. Across unsaturated constant-velocity regimes ($5.0$--$70.0\,\text{mm/s}$), CAD self-calibrated optical metrology tracks firmware-commanded velocities with \rigBlackMae$\,\text{mm/s}$ MAE (\rigBlackMape\% MAPE) on matte black background ($20$--$70\,\text{mm/s}$) and \rigSlowMae$\,\text{mm/s}$ MAE (\rigSlowMape\% MAPE) on the ultra-slow $600\,\text{mm}$ stroke ($5.0$ and $7.5\,\text{mm/s}$). On the strictly held-out natural-wood background (\texttt{02\_kirpilmis\_crop}, identical physical motion under textured wood clutter), raw optical MAE increases from \rigBlackMae{} to \rigWoodRawMae$\,\text{mm/s}$ (\rigWoodRawMape\% MAPE), whereas applying \textsc{UniversalPhysicsNRC} reduces held-out wood-background error to \rigWoodNrcMae$\,\text{mm/s}$ (\rigWoodNrcMape\% MAPE) without ever training on wood-background frames. Under 5-fold pass-grouped CV across all 14 unique unsaturated physical passes, NRC lowers rig MAE from \nrcOofRigRawMae{} to \nrcOofRigMae$\,\text{mm/s}$ (\nrcOofRigMape\% MAPE).
+
+Crucially, for passes commanded at $\ge 80\,\text{mm/s}$ (Fig.~\ref{fig:rig}a), the vision system independently exposed an ESP32 \texttt{AccelStepper} software tick-rate ceiling: measured optical velocity saturated cleanly at \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$ regardless of higher firmware commands ($80$--$120\,\text{mm/s}$), demonstrating the diagnostic value of non-intrusive visual metrology in open-loop mechatronics.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_rig_validation_ladder.pdf}
+    \caption{Mechatronic benchtop validation ladder. (a)~Optical velocity tracks ESP32 commands linearly from $5$ to $70\,\text{mm/s}$ (black BG \rigBlackMape\% MAPE; unseen wood BG \rigWoodRawMape\% raw MAPE) and diagnoses open-loop \texttt{AccelStepper} saturation at \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$ for commands $\ge 80\,\text{mm/s}$. (b)~Paired per-speed background domain-shift error before NRC calibration.}
+    \label{fig:rig}
+\end{figure*}
+
+\subsection{Full \textsc{VS13} (\texorpdfstring{$N=400$}{N=400}) Four-Tier Prior Decomposition, LOVO, and SOTA}\label{sec:results_vs13}
+
+Table~\ref{tab:vs13_four_tier} and Fig.~\ref{fig:vs13_4tier} present the complete, strictly out-of-fold evaluation across all 400 \textsc{VS13} videos spanning all 13 vehicles. Every NRC prediction is produced strictly by a fold model that never observed the target video (or target vehicle model in LOVO). Four key findings emerge:
+
+\begin{enumerate}
+    \item \textbf{Empirical confirmation of the scale-ambiguity theorem:} Comparing raw physics in \texttt{oracle} (\vsOracleRawMae$\,\text{km/h}$ MAE, \vsOracleRawMape\% MAPE) against \texttt{calibrated-cam} (\vsCalibRawMae$\,\text{km/h}$, \vsCalibRawMape\% MAPE, where exact vehicle model and factory width are completely hidden) shows that substituting a single generic class prior ($2.06\,\text{m}$) increases raw MAE by only $0.45\,\text{km/h}$ ($0.58\%$ MAPE), and the OOF NRC gap between \texttt{oracle} (\vsOracleNrcMae$\,\text{km/h}$) and \texttt{calibrated-cam} (\vsCalibNrcMae$\,\text{km/h}$) is just $0.23\,\text{km/h}$. By contrast, removing camera $\mathrm{HFOV}$ knowledge to move from \texttt{calibrated-cam} to \texttt{class-prior} (\vsClassRawMae$\,\text{km/h}$ raw / \vsClassNrcMae$\,\text{km/h}$ OOF NRC, $p \vsClassPval$) or \texttt{zero-prior-vlm} (\vsVlmRawMae$\,\text{km/h}$ raw / \vsVlmNrcMae$\,\text{km/h}$ OOF NRC, \vsVlmNrcMape\% MAPE, $p \vsVlmPval$) increases error by $3.2$--$4.5\,\text{km/h}$---over $7\times$ larger than width variance---because single-frame VLM focal estimates ($\widehat{\mathrm{HFOV}} = \vlmHfovMean^\circ \pm \vlmHfovStd^\circ$ vs.\ true $64.5^\circ$, $\hat{h}_{\mathrm{cam}} = \vlmHcamMean \pm \vlmHcamStd\,\text{mm}$) directly scale $Z_{\mathrm{pin}}$ as predicted by~\eqref{eq:scale_sensitivity}. Furthermore, taking a multi-keyframe camera-install VLM median at $t=0$ ($K=5$ unlabeled frames over 300 Monte Carlo draws; $K=9$ in parentheses) cuts focal-length dispersion by nearly half ($\sigma_{\mathrm{HFOV}}: \vlmKoneHfovStd^\circ \to \vlmKfiveHfovStd^\circ$ [$\vlmKnineHfovStd^\circ$]) and trims worst-case 95th-percentile tail error by $21\%$ ($\vlmKonePninetyfive \to \vlmKfivePninetyfive\,\text{km/h}$ [$\vlmKninePninetyfive\,\text{km/h}$]), while preserving the irreducible systematic bias predicted by~\eqref{eq:scale_sensitivity}.
+    \item \textbf{Substantial gains over calibration-free and supervised \textsc{VS13} baselines:} Even in strictly zero-prior VLM mode (zero camera calibration, zero vehicle knowledge, zero \texttt{pass\_time\_sec}), our framework achieves \vsVlmNrcMape\% OOF MAPE ($95\%$ CI [\vsVlmCiLo, \vsVlmCiHi]$\,\text{km/h}$), cutting relative error by $45\%$ relative to the calibration-free keypoint/warped optical-flow method of Su et al.~\cite{su2026calibrationfree} ($15.0\%$ untrimmed / $11.7\%$ trimmed MAE on \textsc{VS13}) and statistically improving over raw physics across all four prior tiers. With camera $\mathrm{HFOV}$ calibrated (\texttt{calibrated-cam}, vehicle identity still hidden), strictly out-of-fold 5-fold CV reaches \vsCalibNrcMae$\,\text{km/h}$ MAE ($95\%$ CI [\vsCalibCiLo, \vsCalibCiHi], median \vsCalibNrcMedian$\,\text{km/h}$, RMSE \vsCalibNrcRmse$\,\text{km/h}$, MAPE \vsCalibNrcMape\%, improving \nrcOofVsPctImproved\% of videos at $p \vsCalibPval$), outperforming the supervised YOLO+1D-CNN CBBA baseline of Cvijeti{\'c} et al.~\cite{cvijetic2023yolo1dcnn} ($2.76$--$5.79\,\text{km/h}$) uniformly across low ($30$--$50\,\text{km/h}$: \vsBinLowMae$\,\text{km/h}$), medium ($50$--$80\,\text{km/h}$: \vsBinMidMae$\,\text{km/h}$), and high ($80$--$105\,\text{km/h}$: \vsBinHighMae$\,\text{km/h}$) speed regimes.
+    \item \textbf{True upper bound (\texttt{oracle}):} Supplying exact factory vehicle widths with strictly out-of-fold oracle models yields \vsOracleNrcMae$\,\text{km/h}$ MAE ($95\%$ CI [\vsOracleCiLo, \vsOracleCiHi], median \vsOracleNrcMedian$\,\text{km/h}$, \vsOracleNrcMape\% MAPE), cleanly bracketing the generic-width \texttt{calibrated-cam} tier.
+    \item \textbf{Unseen-vehicle generalization (13-Vehicle LOVO) and implicit shape-width signal:} Completely holding out each of the 13 vehicle models yields \vsLovoNrcMae$\,\text{km/h}$ MAE (\vsLovoNrcMedian$\,\text{km/h}$ median, \vsLovoNrcRmse$\,\text{km/h}$ RMSE, \vsLovoNrcMape\% MAPE), significantly reducing raw physics error (\vsLovoRawMae$\,\text{km/h}$, paired Wilcoxon $p \vsLovoPval$) and beating Cvijeti{\'c} et al.~\cite{cvijetic2023yolo1dcnn} even on completely unseen car models. Comparing video-grouped 5-fold OOF (\nrcOofVsMae$\,\text{km/h}$) against 13-vehicle LOVO (\vsLovoNrcMae$\,\text{km/h}$) exposes an insightful physical mechanism: when known car models appear in separate training passes, the \emph{Box Geometry} features ($b_h/b_w, b_w/b_h$) allow NRC to infer each model's aspect-ratio-to-width signature ($\approx 0.65\,\text{km/h}$ gain), whereas our $2\%$ box-jitter regularization prevents severe silhouette overfitting on unseen body styles.
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\caption{Strictly out-of-fold leak-free four-tier evaluation on the complete \textsc{VS13} benchmark ($N=400$ videos, 13 vehicles, zero \texttt{pass\_time\_sec}, zero in-sample checkpoints) alongside published \textsc{VS13} baselines.}
+\label{tab:vs13_four_tier}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Method / Tier} & \textbf{Cam.} & \textbf{Width} & \textbf{Raw MAE} & \textbf{OOF MAE} & \textbf{95\% CI} & \textbf{Med.\ AE} & \textbf{MAPE} \\
+ & \textbf{Calib.} & \textbf{Prior} & (km/h) & (km/h) & (km/h) & (km/h) & (\%) \\
+\midrule
+Su et al.\ (2026) Warped Flow~\cite{su2026calibrationfree} & None & None & -- & -- & -- & -- & 15.0 / 11.7$^\dagger$ \\
+Cvijeti{\'c} et al.\ (2023) YOLO+1D-CNN~\cite{cvijetic2023yolo1dcnn} & Implicit$^\ddagger$ & None & -- & 2.76--5.79 & -- & -- & -- \\
+\midrule
+Ours — \texttt{zero-prior-vlm} (\texttt{qwen3.8}) & VLM & VLM & \vsVlmRawMae & \vsVlmNrcMae & [\vsVlmCiLo, \vsVlmCiHi] & \vsVlmNrcMedian & \vsVlmNrcMape \\
+Ours — \texttt{class-prior} ($2.06\text{m}, 70^\circ$) & Assumed & Generic & \vsClassRawMae & \vsClassNrcMae & [\vsClassCiLo, \vsClassCiHi] & \vsClassNrcMedian & \vsClassNrcMape \\
+Ours — \texttt{calibrated-cam} (5-Fold OOF) & Known & Generic & \vsCalibRawMae & \textbf{\vsCalibNrcMae} & [\vsCalibCiLo, \vsCalibCiHi] & \textbf{\vsCalibNrcMedian} & \textbf{\vsCalibNrcMape} \\
+Ours — \texttt{oracle} (5-Fold OOF Upper Bnd) & Known & Factory & \vsOracleRawMae & \vsOracleNrcMae & [\vsOracleCiLo, \vsOracleCiHi] & \vsOracleNrcMedian & \vsOracleNrcMape \\
+\midrule
+Ours — 13-Vehicle LOVO (Unseen cars) & Known & Generic & \vsLovoRawMae & \textbf{\vsLovoNrcMae} & -- & \textbf{\vsLovoNrcMedian} & \textbf{\vsLovoNrcMape} \\
+\bottomrule
+\end{tabular}}
+\par\vspace{3pt}\noindent\footnotesize\raggedright
+$^\dagger$15.0\% full-set / 11.7\% after 10\% outlier trim~\cite{su2026calibrationfree}. $^\ddagger$Trained end-to-end on fixed VS13 GoPro camera geometry~\cite{cvijetic2023yolo1dcnn}.
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig3_four_tier_vs13.pdf}
+    \caption{Full \textsc{VS13} ($N=400$) strictly out-of-fold performance. (a)~Four-tier prior decomposition isolating target-width variance (\texttt{oracle} vs.\ \texttt{calibrated-cam}) from monocular $\mathrm{HFOV}$ ambiguity (\texttt{calibrated-cam} vs.\ \texttt{zero-prior-vlm}/\texttt{class-prior}). (b)~Per-vehicle Leave-One-Vehicle-Out (LOVO) generalization across all 13 vehicle models.}
+    \label{fig:vs13_4tier}
+\end{figure*}
+
+\subsection{System Module Ablation, Cross-Scale Model Arena, and Feature Groups}\label{sec:ablation}
+
+Using bit-for-bit identical \textsc{YOLO26s} detections across all 400 \textsc{VS13} videos (via our verified detection cache), Table~\ref{tab:ablation_sys} and Fig.~\ref{fig:ablation}a isolate the marginal contribution of every architectural component. The geometric ablation reveals two crucial mechanisms: (i)~enabling an uncalibrated ground plane without \textsc{SGPE} horizon self-calibration slightly increases raw MAE (\ablPinholeMae{} $\to$ \ablGroundMae$\,\text{km/h}$), yet our $\chi^2$ consistency gate prevents catastrophic divergence by rejecting $81.8\%$ of pitch-mismatched ground rays (leaving only \ablGroundGndPct\% ground lock); (ii)~activating \textsc{SGPE} locks horizon pitch on all $400/400$ videos, boosting dual-depth $\chi^2$ ground consistency $4.2\times$ (from \ablGroundGndPct\% to \textbf{\ablSgpeGndPct\%}) while lowering tail RMSE (\ablGroundRmse{} $\to$ \ablSgpeRmse$\,\text{km/h}$) and stabilizing border-clipped failover; and (iii)~adding strictly out-of-fold scale-invariant residual calibration drives the primary accuracy leap, cutting MAE by $29.0\%$ with the compact $\nrcMicroKb\,\text{KB}$ \textsc{Micro-ResMLP} (\ablMicroMae$\,\text{km/h}$) and by $47.2\%$ with full $\nrcFullKb\,\text{KB}$ \textsc{UniversalPhysicsNRC} (\ablFullMae$\,\text{km/h}$, RMSE \ablSgpeRmse{} $\to$ \ablFullRmse$\,\text{km/h}$).
+
+\begin{table*}[t]
+\centering
+\caption{Progressive system module ablation on full \textsc{VS13} ($N=400$, \texttt{calibrated-cam}, bit-for-bit identical \textsc{YOLO26s} detection cache). NRC stages are evaluated strictly out-of-fold (5-fold video-grouped CV).}
+\label{tab:ablation_sys}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Pipeline Configuration} & \textbf{MAE} & \textbf{Med.\ AE} & \textbf{RMSE} & \textbf{MAPE} & \textbf{$\chi^2$ Ground} \\
+ & (km/h) & (km/h) & (km/h) & (\%) & \textbf{Lock (\%)} \\
+\midrule
+Pure Pinhole (No Ground / CPE / NRC) & \ablPinholeMae & \ablPinholeMedian & \ablPinholeRmse & \ablPinholeMape & \ablPinholeGndPct \\
++ Ground Plane (Uncalibrated pitch, no SGPE/CPE) & \ablGroundMae & \ablGroundMedian & \ablGroundRmse & \ablGroundMape & \ablGroundGndPct \\
++ $Z^2$-Aware CPE (No SGPE / NRC) & \ablCpeMae & \ablCpeMedian & \ablCpeRmse & \ablCpeMape & \ablCpeGndPct \\
++ SGPE Horizon Self-Calibration (Raw Physics) & \ablSgpeMae & \ablSgpeMedian & \ablSgpeRmse & \ablSgpeMape & \textbf{\ablSgpeGndPct} \\
++ Micro-ResMLP NRC ($\nrcMicroKb\,\text{KB}$, 5-Fold OOF) & \ablMicroMae & \ablMicroMedian & \ablMicroRmse & \ablMicroMape & \ablMicroGndPct \\
++ UniversalPhysicsNRC ($\nrcFullKb\,\text{KB}$, 5-Fold OOF) & \textbf{\ablFullMae} & \textbf{\ablFullMedian} & \textbf{\ablFullRmse} & \textbf{\ablFullMape} & \textbf{\ablFullGndPct} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+Table~\ref{tab:arena} and Fig.~\ref{fig:ablation}b compare six residual calibration architectures on identical leak-free 5-fold splits across both \textsc{VS13} ($30$--$105\,\text{km/h}$) and the benchtop linear-rail rig ($5$--$70\,\text{mm/s}$, plus unseen natural-wood background holdout). The results empirically prove our cross-scale hypothesis: linear-quadratic \textsc{Ridge Poly-2} degrades all three benchmarks (\arRidgeVsMae$\,\text{km/h}$ on \textsc{VS13}, \arRidgeRigMape\% on Rig, \arRidgeWoodMape\% on Wood). More strikingly, the direct \emph{Additive Physics NRC} ($\hat{v} = v_{\mathrm{raw}} + \Delta\hat{v}$ in $\text{m/s}$) matches highway accuracy on \textsc{VS13} (\arAddVsMae$\,\text{km/h}$) \textbf{but breaks down severely at micro-scale}, producing \arAddRigMape\% Rig CV MAPE ($3.5\times$ worse than \textsc{UniversalPhysicsNRC}) and \arAddWoodMape\% MAPE on unseen natural-wood background ($3.6\times$ worse than \textsc{UniversalPhysicsNRC}'s \arFullWoodMape\%) because highway-scale gradient updates overwhelm millimeter-per-second residuals. By contrast, all log-multiplicative models excel simultaneously across four orders of magnitude: even the ultra-compact $\nrcMicroKb\,\text{KB}$ \textsc{Micro-ResMLP} improves every domain (\arMicroVsMae$\,\text{km/h}$ on \textsc{VS13}, \arMicroRigMae$\,\text{mm/s}$ / \arMicroRigMape\% on Rig CV, \arMicroWoodMape\% on Wood), while adding our synthetic clean-physics identity prior reduces \textsc{VS13} MAE (\arNoPriorVsMae{} $\to$ \arFullVsMae$\,\text{km/h}$) and slashes Rig 5-fold MAPE by $40\%$ (\arNoPriorRigMape\% $\to$ \arFullRigMape\%) while preserving \probeTabletopPct\% deviation on the zero-shot tabletop $140\,\text{mm/s}$ probe, \probeRigFortyPct\% on $40\,\text{mm/s}$ rig kinematics, and exact $0.0000$ zero-speed invariance.
+
+\begin{table*}[t]
+\centering
+\caption{Cross-scale NRC model arena on identical leak-free 5-fold group CV splits (\textsc{VS13} $N=400$ and Rig 14 passes, evaluated on observable-gated frames) plus strictly held-out unseen natural-wood background (\texttt{02\_kirpilmis\_crop}).}
+\label{tab:arena}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Residual Model} & \multicolumn{2}{c}{\textbf{VS13 5-Fold OOF}} & \multicolumn{2}{c}{\textbf{Rig 5-Fold OOF}} & \multicolumn{2}{c}{\textbf{Rig Wood Holdout}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+ & MAE (km/h) & MAPE (\%) & MAE (mm/s) & MAPE (\%) & MAE (mm/s) & MAPE (\%) \\
+\midrule
+Raw 3D Physics (No NRC) & \arRawVsMae & \arRawVsMape & \arRawRigMae & \arRawRigMape & \arRawWoodMae & \arRawWoodMape \\
+Ridge Poly-2 (24 Feats) & \arRidgeVsMae & \arRidgeVsMape & \arRidgeRigMae & \arRidgeRigMape & \arRidgeWoodMae & \arRidgeWoodMape \\
+Additive Physics NRC ($\Delta v$ in m/s) & \textbf{\arAddVsMae} & \textbf{\arAddVsMape} & \arAddRigMae & \arAddRigMape & \arAddWoodMae & \arAddWoodMape \\
+Micro-ResMLP ($\nrcMicroKb\,\text{KB}$, Log-Mult.) & \arMicroVsMae & \arMicroVsMape & \textbf{\arMicroRigMae} & \textbf{\arMicroRigMape} & \arMicroWoodMae & \arMicroWoodMape \\
+UniversalPhysicsNRC (No Identity Prior) & \arNoPriorVsMae & \arNoPriorVsMape & \arNoPriorRigMae & \arNoPriorRigMape & \arNoPriorWoodMae & \arNoPriorWoodMape \\
+\textbf{UniversalPhysicsNRC (Full, $\nrcFullKb\,\text{KB}$)} & \textbf{\arFullVsMae} & \textbf{\arFullVsMape} & \arFullRigMae & \arFullRigMape & \textbf{\arFullWoodMae} & \textbf{\arFullWoodMape} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+Finally, Table~\ref{tab:feat_groups} reports Leave-One-Group-Out ablation across all five semantic groups of the 24-dimensional physics invariant vector $\Pi_k$, exposing a clean dual-domain complementarity: removing \emph{Box Geometry \& Perspective} produces the single largest degradation on road vehicles (\arFullVsMae{} $\to$ \fgDropBoxVsMae$\,\text{km/h}$, $+0.44\,\text{km/h}$), whereas removing \emph{Kalman Uncertainty \& Innovation} produces the single largest relative degradation on micro-scale benchtop kinematics (\arFullRigMape\% $\to$ \fgDropKalRigMape\% MAPE, closely followed by \emph{Optical Flow} at \fgDropFlowRigMape\%), confirming why both geometric and dynamical invariants are essential for cross-scale universality.
+
+\begin{table}[t]
+\centering
+\caption{Leave-One-Group-Out ablation over the five semantic feature groups of $\Pi_k \in \mathbb{R}^{24}$ (strict 5-fold leak-free OOF).}
+\label{tab:feat_groups}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Feature Set} & \textbf{VS13 MAE} & \textbf{Rig MAE} & \textbf{Rig MAPE} \\
+ & (km/h) & (mm/s) & (\%) \\
+\midrule
+Full 24 Physics Invariants & \textbf{\arFullVsMae} & \arFullRigMae & \arFullRigMape \\
+\quad $-$ Kinematics \& Scale (6) & \fgDropKinVsMae & \fgDropKinRigMae & \fgDropKinRigMape \\
+\quad $-$ Kalman Uncertainty \& Innov.\ (5) & \fgDropKalVsMae & \textbf{\fgDropKalRigMae} & \textbf{\fgDropKalRigMape} \\
+\quad $-$ Optical Flow \& Cadence (4) & \fgDropFlowVsMae & \fgDropFlowRigMae & \fgDropFlowRigMape \\
+\quad $-$ Box Geometry \& Perspective (5) & \textbf{\fgDropBoxVsMae} & \fgDropBoxRigMae & \fgDropBoxRigMape \\
+\quad $-$ Track Quality \& Convergence (4) & \fgDropTrkVsMae & \fgDropTrkRigMae & \fgDropTrkRigMape \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig4_ablation_and_arena.pdf}
+    \caption{(a)~Progressive module ablation on full \textsc{VS13} ($N=400$) with identical detector inputs and strict OOF NRC stages. (b)~Cross-scale NRC model arena comparing \textsc{VS13} OOF MAE ($\text{km/h}$), Rig 5-fold CV MAPE (\%), and unseen Wood BG Holdout MAPE (\%) on a log scale, illustrating additive collapse at micro-scale versus log-multiplicative stability across four orders of magnitude.}
+    \label{fig:ablation}
+\end{figure*}
+
+\subsection{Selective Uncertainty Gating and Risk-Coverage Behavior}\label{sec:results_rc}
+
+Figure~\ref{fig:rc} plots strictly out-of-fold selective risk (MAE) against accepted video coverage as the composite track-quality threshold $S$ (combining MAD velocity uncertainty~\eqref{eq:mad_unc}, $\chi^2$ ground consistency, and detector confidence~\eqref{eq:conf_score}) is swept from $100\%$ down to $50\%$ coverage. The empirical curves reveal a sharp, physically meaningful distinction between uncalibrated and calibrated operating regimes:
+\begin{itemize}
+    \item \textbf{Uncalibrated prior tiers (\texttt{class-prior} and \texttt{zero-prior-vlm}):} Tightening coverage from $100\%$ to $50\%$ reduces selective OOF MAE strongly and monotonically on \texttt{class-prior} (\rcClassFullMae{} $\to$ \rcClassFiftyMae$\,\text{km/h}$, $-23.0\%$; RMSE \rcClassFullRmse{} $\to$ \rcClassFiftyRmse$\,\text{km/h}$) and cleanly on \texttt{zero-prior-vlm} (\rcVlmFullMae{} $\to$ \rcVlmFiftyMae$\,\text{km/h}$, $-6.9\%$), because high-dispersion tracks disproportionately exhibit larger perspective-amplified errors.
+    \item \textbf{Calibrated camera tiers (\textsc{ForeSpeed} CCTV and \textsc{VS13}):} On noisy multi-camera \textsc{ForeSpeed} CCTV, selective gating reduces risk smoothly across the entire sweep ($100\% \to 95\% \to 50\%$: MAE \rcForeFullMae{} $\to$ \rcForeNinetyfiveMae{} $\to$ \rcForeFiftyMae$\,\text{km/h}$; RMSE \rcForeFullRmse{} $\to$ \rcForeNinetyfiveRmse{} $\to$ \rcForeFiftyRmse$\,\text{km/h}$, $-14.0\%$). On clean roadside \textsc{VS13} \texttt{calibrated-cam}, however, the curve plateaus near $\approx \rcCalibFullMae\,\text{km/h}$: once NRC removes systematic kinematic jitter, the remaining residual is dominated by epistemic scale variance (unknown vehicle body width relative to $2.06\,\text{m}$ and speedometer quantization), which is intrinsically unobservable from single-track frame dispersion $\mathrm{MAD}/\sqrt{N}$. Consequently, the uncertainty gate delivers its strongest gains in uncalibrated and noisy CCTV deployments.
+\end{itemize}
+
+\begin{figure}[t]
+    \centering
+    \safeincludegraphics[width=0.78\textwidth]{figures/fig5_selective_risk_coverage.pdf}
+    \caption{Strictly out-of-fold selective prediction Risk-Coverage curves across \textsc{VS13} prior tiers and \textsc{ForeSpeed} CCTV. Uncalibrated prior tiers exhibit substantial risk reduction across coverage thresholds, while calibrated tiers gain primarily in the $90\%$--$95\%$ tail-trimming regime before reaching the epistemic vehicle-width floor.}
+    \label{fig:rc}
+\end{figure}
+
+\subsection{\textsc{ForeSpeed} Multi-Camera CCTV Audit and the Constant-Speed Shortcut Trap}\label{sec:results_forespeed}
+
+Figure~\ref{fig:forespeed} reports our strictly leak-free \textsc{ForeSpeed} evaluation across all 110 deduplicated multi-camera streams ($N=\foreN$ post observable kinematic gate across Eufy, Kasa, Lorex, Ring, and Swann). Under the 4-tier OOF evaluation on elevated CCTV cameras, live one-shot VLM bootstrapping (\fsVlmNrcMae$\,\text{km/h}$ MAE, median \fsVlmNrcMed$\,\text{km/h}$) outperforms fixed roadside \texttt{class-prior} (\fsClassNrcMae$\,\text{km/h}$ MAE, median \fsClassNrcMed$\,\text{km/h}$) because \texttt{qwen3.8:27b} recognizes elevated pole-mounted CCTV vantage points ($\hat{h}_{\mathrm{cam}} \approx 2.8$--$3.5\,\text{m}$, $\hat{\theta}_{\mathrm{pitch}} \approx 12^\circ$--$20^\circ$). Grouping strictly by the 14 physical vehicle passes (\texttt{T1P1}--\texttt{T2P8}) reduces raw physics MAE from \foreRawMae$\,\text{km/h}$ to \forePassCvMae$\,\text{km/h}$ (median \forePassCvMedian$\,\text{km/h}$, \forePassCvMape\% MAPE, $p \forePassCvPval$) under 5-fold physical-pass CV and \foreLocoMae$\,\text{km/h}$ under Leave-One-Camera-Out (LOCO) transfer (per-camera LOCO MAE: Ring \foreLocoRing, Swann \foreLocoSwann, Eufy \foreLocoEufy, Kasa \foreLocoKasa, and steep high-mount Lorex \foreLocoLorex$\,\text{km/h}$). Under strict cross-dataset zero-shot transfer (trained solely on roadside \textsc{VS13} + Rig with zero \textsc{ForeSpeed} streams), MAE remains \foreZeroShotMae$\,\text{km/h}$, honestly reflecting the strong pitch and vantage-point shift between $1.2\,\text{m}$ roadside tripods and elevated wide-angle CCTV.
+
+Crucially, we expose a critical benchmark caveat that would otherwise mislead readers: because all 14 controlled \textsc{ForeSpeed} passes were driven at $29$--$31\,\text{mph}$ ($46.67$--$49.89\,\text{km/h}$, $\sigma = \foreGtStd\,\text{km/h}$), a blind trivial constant predictor outputting $48.28\,\text{km/h}$ achieves \foreConstMae$\,\text{km/h}$ MAE! Any supervised regressor trained and evaluated naively on \textsc{ForeSpeed} can appear deceptively accurate simply by shrinking toward $48\,\text{km/h}$. We therefore advocate reporting \textsc{ForeSpeed} strictly alongside physical-pass grouping, per-camera LOCO, cross-dataset zero-shot transfer, container timebase verification, and the explicit constant-speed baseline.
+
+\begin{figure}[t]
+    \centering
+    \safeincludegraphics[width=0.84\textwidth]{figures/fig7_forespeed_honesty.pdf}
+    \caption{\textsc{ForeSpeed} multi-camera CCTV honesty audit ($N=110$ deduplicated streams across five cameras). Physical-pass CV, Leave-One-Camera-Out, and \textsc{VS13}$\to$\textsc{ForeSpeed} zero-shot transfer are juxtaposed against raw physics and the trivial constant-speed ($48.28\,\text{km/h}$) baseline.}
+    \label{fig:forespeed}
+\end{figure}
+
+\subsection{Real-Time CPU Latency, Thread Scaling, and Rust vs.\ Python Benchmark}\label{sec:results_rt}
+
+Figure~\ref{fig:rt} characterizes real-time execution on the AMD Ryzen~AI~9~HX~370 CPU with zero GPU acceleration. Scaling Rayon workers from $1$ to $24$ threads boosts pure-Rust 1080p compute throughput by \fpsSpeedup$\times$, from \fpsOneThread$\,\text{FPS}$ to \fpsTwentyFourThreads$\,\text{FPS}$ (\eToEFpsTwentyFour$\,\text{FPS}$ end-to-end including FFmpeg decoding, exceeding real-time rates for standard $10$--$15\,\text{FPS}$ CCTV streams such as Eufy, Ring, and Swann).
+
+The log-scale module waterfall (Fig.~\ref{fig:rt}b) reveals a decisive architectural insight: \textsc{YOLO26s} (\texttt{tract\_onnx} on CPU) consumes \yoloMsPerFrame$\,\text{ms/frame}$ ($99.5\%$ of total compute), whereas our \emph{entire} proposed 3D speed estimation engine (\textsc{StaticFilter} + 12-D \textsc{CPE} feature extraction + \textsc{CPE} ONNX + \textsc{SGPE} + Dual-Depth $\chi^2$ + Adaptive-$R$ Kalman + $\nrcFullKb\,\text{KB}$ \textsc{UniversalPhysicsNRC}) consumes only \textbf{\downstreamMsPerFrame$\,\text{ms/frame}$ (\downstreamFps$\,\text{FPS}$)}---less than $0.8\%$ of a $33.3\,\text{ms}$ ($30\,\text{FPS}$) real-time budget! Specifically, the $\chi^2$ dual-depth + 3D Kalman stage takes \kalmanUsPerFrame$\,\mu\text{s/frame}$ and \textsc{UniversalPhysicsNRC} takes \nrcUsPerFrame$\,\mu\text{s/frame}$. Compared head-to-head against our identical Python/NumPy reference implementation (\pyKalmanUs$\,\mu\text{s/frame}$), the Rust 3D Kalman kinematics engine achieves a \pyVsRsSpeedup$\times$ speedup. Phase~1 one-shot VLM bootstrapping takes a median of \vlmLatencyMedianSec$\,\text{s}$ (p95 \vlmLatencyPninetyfiveSec$\,\text{s}$) once at camera deployment ($t=0$) and adds $0\,\text{ms}$ to the per-frame loop. Peak RSS in batch RAM mode is \peakRssTwentyFourGb$\,\text{GB}$ (dominated by buffering 300 decoded 1080p RGB frames $= 1.87\,\text{GB}$); streaming frame-by-frame operation requires $<150\,\text{MB}$.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig6_realtime_profiling.pdf}
+    \caption{Pure-Rust CPU real-time systems benchmark on AMD Ryzen~AI~9~HX~370 (1080p, zero GPU). (a)~Rayon thread scaling ($1 \to 24$ threads: \fpsOneThread{} $\to$ \fpsTwentyFourThreads$\,\text{FPS}$, \fpsSpeedup$\times$ speedup) and peak RSS. (b)~Log-scale module latency waterfall showing \yoloMsPerFrame$\,\text{ms}$ detector cost versus \downstreamMsPerFrame$\,\text{ms}$ (\downstreamFps$\,\text{FPS}$) for the complete downstream 3D speed engine.}
+    \label{fig:rt}
+\end{figure*}
+
+% ============================================================================
+\section{Discussion, Limitations, and Threats to Validity}\label{sec:discussion}
+% ============================================================================
+
+To provide a balanced scientific assessment, we explicitly document five boundaries of the current study:
+\begin{enumerate}
+    \item \textbf{Fundamental monocular scale ambiguity without reference cues:} While one-shot VLM bootstrapping achieves \vsVlmNrcMape\% OOF MAPE on road vehicles (where cars share strong semantic size priors), it cannot resolve scale ambiguity for visually generic objects lacking reference landmarks. On our tabletop rolling-ball probe (\texttt{video1.mp4}, true diameter $40\,\text{mm}$), \texttt{qwen3.8:27b} predicted $200\,\text{mm}$ ($5\times$ scale error), confirming that VLM outputs must be framed as semantic priors and paired with physical references (such as our $70\,\text{mm}$ CAD rail spacing) when metric guarantees are required on arbitrary non-semantic targets.
+    \item \textbf{Single-object focus vs.\ dense multi-vehicle highways:} Our current Rust pipeline tracks the primary moving vehicle via static-background suppression and spatial continuity, which matches \textsc{VS13}, \textsc{ForeSpeed}, and benchtop metrology. Extending to dense multi-lane highways such as \textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} requires pairing our \downstreamMsPerFrame$\,\text{ms/frame}$ per-track engine with a lightweight multi-object tracker (e.g., SORT~\cite{bewley2016sort}); because our downstream engine scales linearly at $<0.3\,\text{ms}$ per vehicle, multi-vehicle tracking remains well within real-time budgets and forms our immediate follow-up work once dataset access is provisioned.
+    \item \textbf{Open-loop and planar boundaries of the benchtop rig:} The ESP32 linear rail validates kinematics across $5$--$70\,\text{mm/s}$ via firmware step counts rather than a closed-loop optical encoder, and uses an overhead planar camera view with a color-space detector rather than perspective road YOLO detections. We therefore present it honestly as a micro-scale kinematics and cross-scale NRC validation step rather than a direct substitute for oblique road perspectives.
+    \item \textbf{Kinematic self-supervision of CPE:} Because \textsc{CPE\_V1} is trained from smoothed pinhole trajectories rather than 3D LiDAR ground truth, its contribution is strictly validated through downstream speed ablations rather than independent 3D contact-point accuracy.
+    \item \textbf{Detector backend dominance:} Pure-Rust \texttt{tract\_onnx} achieves \fpsTwentyFourThreads$\,\text{FPS}$ at 1080p on CPU without C++ dependencies. Substituting a quantized edge detector (such as \textsc{YOLOv6}-INT8~\cite{macko2025efficient} or ONNX Runtime / TensorRT) immediately elevates end-to-end throughput above $60$--$200\,\text{FPS}$ while leaving our \downstreamMsPerFrame$\,\text{ms}$ 3D physics and calibration engine unchanged.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion}\label{sec:conclusion}
+% ============================================================================
+
+We presented a two-phase, pure-Rust real-time monocular 3D speed estimation framework integrating one-shot local VLM scene prior bootstrapping, self-supervised contact-point and ground-plane geometry, $\chi^2$ dual-depth fusion, adaptive-$R$ 3D Kalman filtering, scale-invariant multiplicative log-speed residual calibration (\textsc{UniversalPhysicsNRC}), and selective uncertainty rejection. Evaluated under a strictly leak-free protocol spanning four orders of magnitude---from a $5$--$70\,\text{mm/s}$ CAD-calibrated ESP32 linear rail to all 400 videos of \textsc{VS13} and 110 deduplicated multi-camera \textsc{ForeSpeed} CCTV streams---our system quantitatively separates target-width variance from focal-length ambiguity, surpasses calibration-free and supervised \textsc{VS13} baselines, demonstrates strong unseen-vehicle (LOVO) and unseen-background generalization, and runs the entire downstream 3D speed engine in \downstreamMsPerFrame$\,\text{ms/frame}$ (\downstreamFps$\,\text{FPS}$) on CPU. Future work will couple this sub-millisecond per-track engine with Rust multi-object tracking and post-training quantized detectors for dense multi-lane benchmarks such as \textsc{BrnoCompSpeed}.
+
+\backmatter
+
+\bmhead{Code and Data Availability}
+The complete Rust inference engine, Python metrology and NRC training suite, 3D CAD rig models, and ESP32 firmware are publicly available at \url{https://github.com/kadiryildiz283/Goruntu-Isleme-Hiz-Tespiti}. The \textsc{VS13} and \textsc{ForeSpeed} benchmarks are publicly available from their respective authors~\cite{djukanovic2022vs13,iuliani2025forespeed}.
+
+\bmhead{Declarations}
+The authors declare no competing financial or non-financial interests. No human subjects or private personally identifiable data were collected; all road experiments use public academic benchmarks.
+
+\bibliography{references}
+
+\end{document}

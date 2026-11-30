@@ -37,7 +37,7 @@ const MIN_MASK_AREA: usize = 30;
 pub const CLIP_MARGIN_PX: u32 = 3;
 
 // Bir kare için CPE öznitelikleri ve ham ölçümler
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CpeFeatures {
     // FEATURE_NAMES sırasıyla 12 normalize öznitelik
     pub vector: [f64; 12],

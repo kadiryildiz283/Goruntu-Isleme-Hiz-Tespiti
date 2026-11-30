@@ -134,14 +134,13 @@ pub fn infer_frame_all(
         target_classes
     };
 
-    let mut input_data = Vec::with_capacity(1 * 3 * 640 * 640);
-    for c in 0..3 {
-        for y in 0..640 {
-            for x in 0..640 {
-                let px = letterboxed.get_pixel(x, y);
-                input_data.push((px[c] as f32) / 255.0);
-            }
-        }
+    let mut input_data = vec![0.0f32; 3 * 640 * 640];
+    let plane = 640 * 640;
+    let raw = letterboxed.as_raw();
+    for (idx, px) in raw.chunks_exact(3).enumerate() {
+        input_data[idx] = px[0] as f32 * (1.0 / 255.0);
+        input_data[plane + idx] = px[1] as f32 * (1.0 / 255.0);
+        input_data[2 * plane + idx] = px[2] as f32 * (1.0 / 255.0);
     }
 
     let tensor = Tensor::from(tract_ndarray::Array4::from_shape_vec((1, 3, 640, 640), input_data)?);

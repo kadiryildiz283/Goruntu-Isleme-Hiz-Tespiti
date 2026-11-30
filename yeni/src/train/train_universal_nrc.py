@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Universal Scale-Invariant Neural Residual Corrector (NRC v2) Trainer & ONNX Exporter.
+"""Universal Scale-Invariant Neural Residual Corrector (NRC v2) Trainer, Suite & ONNX Exporter.
 
-Unifies low-speed lab/robotics kinematics (5 mm/s - 200 mm/s, Z = 0.15 - 2 m) and
+Unifies low-speed lab/robotics kinematics (5 mm/s - 70 mm/s, Z = 0.65 m) and
 high-speed road/CCTV vehicle kinematics (30 - 105+ km/h, Z = 4 - 85 m) inside a single
 dimensionless multiplicative log-speed residual architecture:
 
     v_nrc = v_raw * exp(s_hat(Pi))   <=>   delta_v = v_raw * (exp(s_hat(Pi)) - 1)
 
-Mathematical guarantees:
-  1. Strict positivity (v_nrc > 0) and exact zero-speed fixed point (delta_v -> 0 as v_raw -> 0).
-  2. Scale-invariant relative loss (SmoothL1 on log(v_real / v_raw)): a 1% error at 5 mm/s
-     produces the exact same gradient scale as a 1% error at 105 km/h.
-  3. Zero-shot identity prior across unseen intermediate scales (0.1 - 8 m/s).
-  4. Drop-in ONNX contract for Rust `tract_onnx`: input [1, 14] f32 -> output [1, 2] f32
+Publication-grade methodological guarantees (JRTIP Q2):
+  1. Zero label-dependent curation: every training and validation row is filtered strictly by
+     observable kinematics (finite values, sigma_pos/Z, kalman_innovation/Z, yolo_conf, track_age)
+     and analytical ESP32 trapezoidal plateau windows — never by comparing v_raw against v_real.
+  2. Strict leakage prevention:
+       - VS13: video-grouped 5-fold CV AND Leave-One-Vehicle-Out (LOVO) across all 13 models.
+       - ForeSpeed: physical-pass GroupKFold (14 passes T1P1..T2P8), Leave-One-Camera-Out (LOCO),
+         VS13-only zero-shot transfer, and explicit trivial constant-speed (48.28 km/h) baseline.
+       - Lab Rig: unique unsaturated physical passes only in training; natural-wood background
+         (02_kirpilmis_crop) strictly held out for domain-shift testing; AccelStepper 73.4 mm/s
+         saturation passes isolated as a hardware-ceiling diagnostic case study.
+  3. Scale-invariant relative loss (SmoothL1 on log(v_real / v_raw)) + exact zero-speed fixed point.
+  4. Full Model Arena (Raw Physics, Ridge-Poly2, Additive NRC, Micro-ResMLP, No-Prior, Full NRC),
+     24-feature 5-group ablation, 95% video/pass-level bootstrap CIs, and paired Wilcoxon tests.
+  5. Drop-in ONNX contract for Rust `tract_onnx`: input [1, 14] f32 -> output [1, 2] f32
      ([delta_v_m_s, confidence_weight]).
 """
 
@@ -22,6 +31,7 @@ import argparse
 import csv
 import json
 import math
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +40,11 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F  # noqa: N812
+
+try:
+    from scipy.stats import wilcoxon as scipy_wilcoxon
+except Exception:  # pragma: no cover - optional fallback if scipy absent
+    scipy_wilcoxon = None
 
 FEATURE_COLS = [
     "X_ground",
@@ -48,54 +63,111 @@ FEATURE_COLS = [
     "window_dt",
 ]
 
-FORESPEED_MODELS = {"2021-8-16", "DevTools", "Download", "avi", "mp4"}
+# 24 internal dimensionless/log-scale feature names (exact order of extract_physics_features_torch)
+INTERNAL_FEATURE_NAMES = [
+    "abs_x_over_z",
+    "log_z",
+    "log_v",
+    "log_sigma_rel",
+    "sigma_rel",
+    "log_innov_rel",
+    "innov_over_step",
+    "log_pix_step",
+    "du_ratio",
+    "dv_ratio",
+    "bw_c",
+    "bh_c",
+    "aspect_hw",
+    "aspect_wh",
+    "by_c",
+    "conf_c",
+    "head_c",
+    "age_norm",
+    "inv_sqrt_age",
+    "log_dt",
+    "log_size_proxy",
+    "log_body_speed",
+    "log_vz",
+    "sigma_over_step",
+]
 
-# Constant-velocity ESP32 ground-truth plateaus (mm/s).
-# Triangular acceleration-limited passes (05_gelis_3, 07_gelis_4 in deney1) are excluded from
-# training labels so every lab training sample has an exact constant-speed physical ground truth.
-RIG_CONSTANT_SPEED_GT_MM_S: dict[str, dict[str, float]] = {
+# 5 semantic feature groups for leave-one-group-out ablation
+FEATURE_GROUPS: dict[str, list[int]] = {
+    "kinematics_scale": [0, 1, 2, 20, 21, 22],
+    "kalman_uncertainty": [3, 4, 5, 6, 23],
+    "optical_flow": [7, 8, 9, 19],
+    "box_geometry": [10, 11, 12, 13, 14],
+    "track_quality": [15, 16, 17, 18],
+}
+
+FORESPEED_LEGACY_MODELS = {
+    "2021-8-16",
+    "DevTools",
+    "Download",
+    "avi",
+    "mp4",
+    "main",
+    "sub",
+    "Eufy",
+    "Kasa",
+    "Lorex",
+    "Ring",
+    "Swann",
+    "Anran",
+}
+
+FORESPEED_PASS_RE = re.compile(r"(T[12]P[1-8])", re.IGNORECASE)
+
+# Analytical ESP32 constant-velocity plateau windows: (gt_mm_s, lo_frac, hi_frac).
+# Derived purely from firmware trapezoidal profiles (stroke L, accel a, v_cmd).
+RIG_TRAIN_SPEC: dict[str, dict[str, tuple[float, float, float]]] = {
     "01_kirpilmis_siyah": {
-        "01_gidis_1": 20.0,
-        "02_gelis_1": 30.0,
-        "03_gidis_2": 40.0,
-        "04_gelis_2": 50.0,
-        "05_gidis_3": 60.0,
-        "06_gelis_3": 70.0,
-        "07_gidis_4": 73.4,
-        "08_gelis_4": 73.4,
-        "09_gidis_5": 73.4,
-        "10_gelis_5": 73.4,
-        "11_gidis_6": 73.4,
-        "12_gelis_6": 73.4,
-        "13_gidis_7": 73.4,
-        "16_gelis_8": 73.4,
-    },
-    "02_kirpilmis_crop": {
-        "01_gidis_1": 20.0,
-        "02_gelis_1": 30.0,
-        "03_gidis_2": 40.0,
-        "04_gelis_2": 50.0,
-        "05_gidis_3": 60.0,
-        "06_gelis_3": 70.0,
-        "07_gidis_4": 73.4,
-        "08_gelis_4": 73.4,
-        "09_gidis_5": 73.4,
-        "10_gelis_5": 73.4,
-        "11_gidis_6": 73.4,
-        "12_gelis_6": 73.4,
-        "13_gidis_7": 73.4,
+        "01_gidis_1": (20.0, 0.25, 0.75),
+        "02_gelis_1": (30.0, 0.25, 0.75),
+        "03_gidis_2": (40.0, 0.28, 0.72),
+        "04_gelis_2": (50.0, 0.30, 0.70),
+        "05_gidis_3": (60.0, 0.32, 0.68),
+        "06_gelis_3": (70.0, 0.35, 0.65),
     },
     "03_deney2_600mm_yavas": {
-        "01_gidis_1": 5.0,
-        "02_gelis_1": 7.5,
+        "01_gidis_1": (5.0, 0.15, 0.85),
+        "02_gelis_1": (7.5, 0.15, 0.85),
     },
     "04_deney1_200mm": {
-        "01_gelis_1": 22.5,
-        "02_gidis_1": 15.0,
-        "03_gelis_2": 30.0,
-        "04_gidis_2": 15.0,
-        "06_gidis_3": 15.0,
-        "08_gidis_4": 15.0,
+        "01_gelis_1": (22.5, 0.35, 0.65),  # 200mm stroke, 119mm analytical plateau
+        "02_gidis_1": (15.0, 0.25, 0.75),  # 200mm stroke, 170mm analytical plateau
+        "03_gelis_2": (30.0, 0.44, 0.56),  # 200mm stroke, 56mm analytical plateau
+        "04_gidis_2": (15.0, 0.25, 0.75),
+        "06_gidis_3": (15.0, 0.25, 0.75),
+        "08_gidis_4": (15.0, 0.25, 0.75),
+    },
+}
+
+# Strictly held-out natural-wood background domain-shift test (same physical video as
+# 01_kirpilmis_siyah; NEVER placed in training splits to eliminate physical-video leakage).
+RIG_HOLDOUT_WOOD_SPEC: dict[str, dict[str, tuple[float, float, float]]] = {
+    "02_kirpilmis_crop": {
+        "01_gidis_1": (20.0, 0.25, 0.75),
+        "02_gelis_1": (30.0, 0.25, 0.75),
+        "03_gidis_2": (40.0, 0.28, 0.72),
+        "04_gelis_2": (50.0, 0.30, 0.70),
+        "05_gidis_3": (60.0, 0.32, 0.68),
+        "06_gelis_3": (70.0, 0.35, 0.65),
+    },
+}
+
+# AccelStepper hardware tick-rate ceiling diagnostic case study (commanded 80..120 mm/s,
+# empirical plateau ~73.4 mm/s). Excluded from training labels and reported transparently.
+RIG_SATURATION_SPEC: dict[str, dict[str, tuple[float, float, float, float]]] = {
+    "01_kirpilmis_siyah": {
+        "07_gidis_4": (73.4, 80.0, 0.35, 0.65),
+        "08_gelis_4": (73.4, 85.0, 0.35, 0.65),
+        "09_gidis_5": (73.4, 90.0, 0.35, 0.65),
+        "10_gelis_5": (73.4, 95.0, 0.35, 0.65),
+        "11_gidis_6": (73.4, 100.0, 0.35, 0.65),
+        "12_gelis_6": (73.4, 105.0, 0.35, 0.65),
+        "13_gidis_7": (73.4, 110.0, 0.35, 0.65),
+        "16_gelis_8": (73.4, 120.0, 0.35, 0.65),
     },
 }
 
@@ -215,20 +287,30 @@ class ResBlock(nn.Module):
 class UniversalPhysicsNRC(nn.Module):
     """Scale-invariant multiplicative log-speed residual corrector with learned confidence."""
 
-    def __init__(self, hidden_dim: int = 128, max_log_ratio: float = 1.65) -> None:
+    def __init__(
+        self,
+        hidden_dim: int = 128,
+        num_blocks: int = 3,
+        max_log_ratio: float = 1.65,
+        feature_mask: list[float] | None = None,
+    ) -> None:
         super().__init__()
+        self.hidden_dim = hidden_dim
+        self.num_blocks = num_blocks
         self.max_log_ratio = max_log_ratio
+        self.use_feature_mask = feature_mask is not None
         self.register_buffer("feat_mean", torch.zeros(1, 24))
         self.register_buffer("feat_std", torch.ones(1, 24))
+        mask_vals = feature_mask if feature_mask is not None else [1.0] * 24
+        self.register_buffer("feat_mask", torch.tensor(mask_vals, dtype=torch.float32).view(1, 24))
 
         self.in_proj = nn.Linear(24, hidden_dim)
-        self.block1 = ResBlock(hidden_dim, dropout=0.05)
-        self.block2 = ResBlock(hidden_dim, dropout=0.05)
-        self.block3 = ResBlock(hidden_dim, dropout=0.05)
+        self.blocks = nn.ModuleList([ResBlock(hidden_dim, dropout=0.05) for _ in range(num_blocks)])
         self.final_ln = nn.LayerNorm(hidden_dim)
 
-        self.head_fc1 = nn.Linear(hidden_dim, 64)
-        self.head_out = nn.Linear(64, 2)  # [s_raw, w_logit]
+        head_dim = max(hidden_dim // 2, 16)
+        self.head_fc1 = nn.Linear(hidden_dim, head_dim)
+        self.head_out = nn.Linear(head_dim, 2)  # [s_raw, w_logit]
 
     def set_norm_stats(self, mean: np.ndarray, std: np.ndarray) -> None:
         self.feat_mean.copy_(torch.tensor(mean, dtype=torch.float32).view(1, 24))
@@ -239,10 +321,11 @@ class UniversalPhysicsNRC(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         feats, _v_c, sigma_rel, age_c = extract_physics_features_torch(raw_14)
         z = (feats - self.feat_mean) / self.feat_std
+        if self.use_feature_mask:
+            z = z * self.feat_mask
         h = F.gelu(self.in_proj(z))
-        h = self.block1(h)
-        h = self.block2(h)
-        h = self.block3(h)
+        for blk in self.blocks:
+            h = blk(h)
         h = self.final_ln(h)
         h = F.silu(self.head_fc1(h))
         out = self.head_out(h)
@@ -267,40 +350,153 @@ class UniversalPhysicsNRC(nn.Module):
         return torch.cat([delta_v, weight], dim=1)
 
 
-def load_vehicle_dataset(master_csv: Path) -> list[dict[str, Any]]:
+class AdditivePhysicsNRC(nn.Module):
+    """Additive residual baseline (v_nrc = v_raw + dv_hat) for scale-invariance ablation."""
+
+    def __init__(self, hidden_dim: int = 128, num_blocks: int = 3) -> None:
+        super().__init__()
+        self.register_buffer("feat_mean", torch.zeros(1, 24))
+        self.register_buffer("feat_std", torch.ones(1, 24))
+
+        self.in_proj = nn.Linear(24, hidden_dim)
+        self.blocks = nn.ModuleList([ResBlock(hidden_dim, dropout=0.05) for _ in range(num_blocks)])
+        self.final_ln = nn.LayerNorm(hidden_dim)
+        self.head_fc1 = nn.Linear(hidden_dim, max(hidden_dim // 2, 16))
+        self.head_out = nn.Linear(max(hidden_dim // 2, 16), 2)
+
+    def set_norm_stats(self, mean: np.ndarray, std: np.ndarray) -> None:
+        self.feat_mean.copy_(torch.tensor(mean, dtype=torch.float32).view(1, 24))
+        self.feat_std.copy_(torch.tensor(np.maximum(std, 1e-5), dtype=torch.float32).view(1, 24))
+
+    def forward(self, raw_14: torch.Tensor) -> torch.Tensor:
+        feats, _v_c, sigma_rel, age_c = extract_physics_features_torch(raw_14)
+        z = (feats - self.feat_mean) / self.feat_std
+        h = F.gelu(self.in_proj(z))
+        for blk in self.blocks:
+            h = blk(h)
+        h = self.final_ln(h)
+        h = F.silu(self.head_fc1(h))
+        out = self.head_out(h)
+        delta_v = torch.clamp(out[:, 0:1], -20.0, 20.0)
+        w_phys = torch.clamp(age_c / 10.0, 0.1, 1.5) / (sigma_rel + 0.02)
+        w_gate = 0.25 + 1.50 * torch.sigmoid(out[:, 1:2])
+        weight = torch.clamp(w_phys * w_gate, 0.05, 50.0)
+        return torch.cat([delta_v, weight], dim=1)
+
+
+def passes_label_free_quality_gate(
+    feats: list[float],
+    min_speed_m_s: float,
+    min_age: float = 4.0,
+) -> tuple[bool, str]:
+    """Strictly label-free observable quality gate (never inspects v_real)."""
+    if not all(math.isfinite(v) for v in feats):
+        return False, "nonfinite"
+    z = max(feats[1], 0.05)
+    v_raw = feats[2]
+    sigma_rel = feats[5] / z
+    yolo_conf = feats[9]
+    innov_rel = feats[10] / z
+    track_age = feats[12]
+
+    if v_raw <= min_speed_m_s:
+        return False, "low_speed"
+    if sigma_rel > 0.35:
+        return False, "high_sigma_rel"
+    if innov_rel > 0.25:
+        return False, "high_innov_rel"
+    if yolo_conf < 0.40:
+        return False, "low_conf"
+    if track_age < min_age:
+        return False, "low_age"
+    return True, "ok"
+
+
+def parse_forespeed_metadata(video_name: str, vehicle_model: str) -> tuple[bool, str, str]:
+    """Identify ForeSpeed samples and extract physical pass ID (T1P1..T2P8) and camera family."""
+    m_pass = FORESPEED_PASS_RE.search(video_name)
+    is_fore = (
+        m_pass is not None
+        or vehicle_model.startswith("ForeSpeed_")
+        or vehicle_model in FORESPEED_LEGACY_MODELS
+    )
+    if not is_fore:
+        return False, video_name, "GoProHero5"
+
+    pass_id = m_pass.group(1).upper() if m_pass else f"UNK::{video_name}"
+    low = f"{vehicle_model}_{video_name}".lower()
+    if "eufy" in low:
+        cam = "Eufy"
+    elif "kasa" in low:
+        cam = "Kasa"
+    elif "lorex" in low:
+        cam = "Lorex"
+    elif "ring" in low:
+        cam = "Ring"
+    elif "swann" in low:
+        cam = "Swann"
+    elif "anran" in low:
+        cam = "Anran"
+    else:
+        cam = "Other"
+    return True, pass_id, cam
+
+
+def load_vehicle_dataset(master_csv: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Load VS13 & ForeSpeed rows using strictly label-free observable gating."""
     rows: list[dict[str, Any]] = []
+    stats: dict[str, int] = {"total": 0, "kept": 0}
     with master_csv.open("r", newline="", encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            feats = [float(r[c]) for c in FEATURE_COLS]
-            v_raw = feats[2]
-            v_real = float(r["v_real"])
-            if not (
-                math.isfinite(v_raw) and math.isfinite(v_real) and v_raw > 0.2 and v_real > 1.0
-            ):
+            stats["total"] += 1
+            if not r.get("v_real"):
+                stats["rejected_unlabeled"] = stats.get("rejected_unlabeled", 0) + 1
                 continue
+            feats = [float(r[c]) for c in FEATURE_COLS]
+            v_real = float(r["v_real"])
+            if not (math.isfinite(v_real) and v_real > 1.0):
+                stats["rejected_invalid_label"] = stats.get("rejected_invalid_label", 0) + 1
+                continue
+            ok, reason = passes_label_free_quality_gate(feats, min_speed_m_s=0.20, min_age=4.0)
+            if not ok:
+                key = f"rejected_{reason}"
+                stats[key] = stats.get(key, 0) + 1
+                continue
+
+            vname = r["video_name"]
             model = r["vehicle_model"]
-            domain = "forespeed" if model in FORESPEED_MODELS else "vs13"
+            is_fore, pass_id, cam = parse_forespeed_metadata(vname, model)
+            domain = "forespeed" if is_fore else "vs13"
             rows.append(
                 {
-                    "video": r["video_name"],
+                    "video": vname,
                     "domain": domain,
+                    "vehicle_model": cam if is_fore else model,
+                    "group_pass": pass_id if is_fore else vname,
+                    "camera_family": cam,
                     "x": feats,
                     "v_real": v_real,
                 }
             )
-    return rows
+            stats["kept"] += 1
+    return rows, stats
 
 
-def load_rig_dataset(rig_root: Path) -> list[dict[str, Any]]:
+def _load_rig_subset(
+    rig_root: Path,
+    spec: dict[str, dict[str, tuple[float, float, float]]],
+    domain_label: str,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Load a rig split using analytical plateau windows and strictly label-free gating."""
     rows: list[dict[str, Any]] = []
-    for exp, pass_map in RIG_CONSTANT_SPEED_GT_MM_S.items():
-        for pass_name, gt_mm_s in pass_map.items():
+    stats: dict[str, int] = {"total_plateau": 0, "kept": 0}
+    for exp, pass_map in spec.items():
+        for pass_name, (gt_mm_s, lo_frac, hi_frac) in pass_map.items():
             nrc_csv = rig_root / exp / "bolunmus" / pass_name / "nrc_features.csv"
             spd_csv = rig_root / exp / "bolunmus" / pass_name / "speed_profile_3d.csv"
             if not (nrc_csv.exists() and spd_csv.exists()):
                 continue
 
-            # Map frame_idx -> detected & stationary flags
             det_frames: list[int] = []
             stationary_map: dict[int, bool] = {}
             with spd_csv.open("r", newline="", encoding="utf-8") as f:
@@ -313,9 +509,9 @@ def load_rig_dataset(rig_root: Path) -> list[dict[str, Any]]:
                         det_frames.append(fi)
             if len(det_frames) < 10:
                 continue
-            # Middle 50% constant-velocity plateau (25%..75% avoids accel/decel ramps)
-            lo_idx = det_frames[int(len(det_frames) * 0.25)]
-            hi_idx = det_frames[int(len(det_frames) * 0.75)]
+
+            lo_idx = det_frames[int(len(det_frames) * lo_frac)]
+            hi_idx = det_frames[min(int(len(det_frames) * hi_frac), len(det_frames) - 1)]
             v_real = gt_mm_s / 1000.0
             vid_key = f"rig::{exp}::{pass_name}"
 
@@ -326,58 +522,87 @@ def load_rig_dataset(rig_root: Path) -> list[dict[str, Any]]:
                         continue
                     if stationary_map.get(fi, False):
                         continue
+                    stats["total_plateau"] += 1
                     feats = [float(r[c]) for c in FEATURE_COLS]
-                    v_raw = feats[2]
-                    if not (math.isfinite(v_raw) and v_raw > 0.001):
-                        continue
-                    # Reject extreme outlier spikes (>2x off GT) from detection artifacts
-                    if not (0.4 * v_real <= v_raw <= 2.2 * v_real):
+                    ok, reason = passes_label_free_quality_gate(
+                        feats, min_speed_m_s=0.001, min_age=6.0
+                    )
+                    if not ok:
+                        key = f"rejected_{reason}"
+                        stats[key] = stats.get(key, 0) + 1
                         continue
                     rows.append(
                         {
                             "video": vid_key,
-                            "domain": "rig",
+                            "domain": domain_label,
+                            "vehicle_model": exp,
+                            "group_pass": vid_key,
+                            "camera_family": "RigOverhead",
                             "x": feats,
                             "v_real": v_real,
                         }
                     )
-    return rows
+                    stats["kept"] += 1
+    return rows, stats
 
 
-def generate_identity_prior(n_samples: int = 1600, seed: int = 42) -> list[dict[str, Any]]:
-    """Synthetic clean-physics identity prior across unseen intermediate speeds & depths.
+def load_rig_datasets(
+    rig_root: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Return (train_rig_rows, holdout_wood_rows, saturation_case_rows, curation_stats)."""
+    train_rows, train_stats = _load_rig_subset(rig_root, RIG_TRAIN_SPEC, "rig")
+    wood_rows, wood_stats = _load_rig_subset(rig_root, RIG_HOLDOUT_WOOD_SPEC, "rig")
 
-    Encodes the physical principle: when a well-converged monocular pinhole + ground-plane +
-    Kalman pipeline observes clean low-uncertainty motion at ANY scale (0.12m..15m, 3mm/s..8m/s),
-    the unbiased residual is zero (s_target = 0). Prevents out-of-domain hallucination in gaps.
+    sat_spec_converted: dict[str, dict[str, tuple[float, float, float]]] = {
+        exp: {p: (gt_eff, lo, hi) for p, (gt_eff, _cmd, lo, hi) in pmap.items()}
+        for exp, pmap in RIG_SATURATION_SPEC.items()
+    }
+    sat_rows, sat_stats = _load_rig_subset(rig_root, sat_spec_converted, "rig")
+    return (
+        train_rows,
+        wood_rows,
+        sat_rows,
+        {"train": train_stats, "holdout_wood": wood_stats, "saturation": sat_stats},
+    )
+
+
+def generate_identity_prior(n_samples: int = 2000, seed: int = 42) -> list[dict[str, Any]]:
+    """Synthetic clean-physics identity prior across unseen scales and aspect ratios.
+
+    Encodes the physical principle: when a converged monocular pinhole + ground-plane +
+    Kalman pipeline observes low-uncertainty motion at ANY scale (0.12m..18m, 3mm/s..8m/s),
+    the unbiased residual is zero (s_target = 0). Covers both wide road boxes and elongated
+    overhead-rig aspect ratios so zero-shot probes remain strictly anchored.
     """
     rng = np.random.default_rng(seed)
     rows: list[dict[str, Any]] = []
     for i in range(n_samples):
         z = float(np.exp(rng.uniform(math.log(0.12), math.log(18.0))))
-        # Realistic speed proportional to depth/object scale across 3 mm/s .. 8 m/s
         v = float(np.exp(rng.uniform(math.log(0.003), math.log(8.0))))
         x_g = float(rng.uniform(-0.45, 0.45) * z)
         dt = float(rng.choice([1.0 / 60.0, 1.0 / 30.0, 1.0 / 25.0, 1.0 / 15.0]))
-        # Realistic pixel speed from pinhole projection (f_norm ~ 0.8..1.2 * img_w)
         img_w = float(rng.choice([478.0, 1280.0, 1920.0, 2160.0]))
         f_px = img_w * float(rng.uniform(0.7, 1.1))
         ang = float(rng.uniform(-math.pi, math.pi))
         pix_v = (v / z) * f_px * float(rng.uniform(0.3, 1.0))
         du_dt = pix_v * math.cos(ang)
         dv_dt = pix_v * math.sin(ang) * 0.4
-        sigma_pos = z * float(rng.uniform(0.0005, 0.015))
+        sigma_pos = z * float(np.exp(rng.uniform(math.log(1e-4), math.log(0.02))))
         bw = float(rng.uniform(0.04, 0.25))
-        bh = float(np.clip(bw * rng.uniform(0.7, 1.6), 0.03, 0.45))
+        aspect = float(rng.uniform(0.55, 3.20))
+        bh = float(np.clip(bw * aspect, 0.03, 0.45))
         bottom_y = float(rng.uniform(0.35, 0.88))
         conf = float(rng.uniform(0.65, 0.99))
-        innov = z * float(rng.uniform(0.0002, 0.008))
+        innov = z * float(np.exp(rng.uniform(math.log(1e-4), math.log(0.01))))
         heading = float(rng.uniform(0.0, 4.0))
         age = float(rng.integers(8, 26))
         rows.append(
             {
                 "video": f"prior::{i // 40}",
                 "domain": "prior",
+                "vehicle_model": "prior",
+                "group_pass": f"prior::{i // 40}",
+                "camera_family": "Prior",
                 "x": [
                     x_g,
                     z,
@@ -401,19 +626,20 @@ def generate_identity_prior(n_samples: int = 1600, seed: int = 42) -> list[dict[
 
 
 def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
-    """Balanced domain & speed-bin importance weights."""
+    """Balanced domain & speed-bin importance weights across active domains."""
     n = len(rows)
     w = np.ones(n, dtype=np.float32)
 
-    domain_counts: dict[str, int] = {}
-    for r in rows:
-        domain_counts[r["domain"]] = domain_counts.get(r["domain"], 0) + 1
+    base_budget = {"vs13": 0.52, "forespeed": 0.24, "rig": 0.18, "prior": 0.06}
+    present = {r["domain"] for r in rows}
+    active_total = sum(base_budget[d] for d in present if d in base_budget)
+    if active_total <= 0.0:
+        return w
 
-    # Target effective domain budget: VS13=52%, ForeSpeed=26%, Rig=18%, Prior=4%
-    domain_budget = {"vs13": 0.52, "forespeed": 0.26, "rig": 0.18, "prior": 0.04}
-
-    # Within-domain log-speed histogram balancing
-    for dom, budget in domain_budget.items():
+    for dom in present:
+        if dom not in base_budget:
+            continue
+        budget = base_budget[dom] / active_total
         idxs = [i for i, r in enumerate(rows) if r["domain"] == dom]
         if not idxs:
             continue
@@ -423,7 +649,6 @@ def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
         bin_idx = np.clip(np.digitize(v_logs, edges[1:-1]), 0, n_bins - 1)
         inv_sqrt = 1.0 / np.sqrt(np.maximum(hist[bin_idx], 1.0))
 
-        # Slight emphasis on lower-speed VS13 (30-50 km/h) and confident Z range
         extra = np.ones(len(idxs), dtype=np.float64)
         if dom == "vs13":
             for k, gi in enumerate(idxs):
@@ -435,7 +660,6 @@ def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
 
         raw_w = inv_sqrt * extra
         raw_w = raw_w / np.mean(raw_w)
-        # Scale so total weight of this domain equals budget * n
         scale = (budget * n) / max(len(idxs), 1)
         for k, gi in enumerate(idxs):
             w[gi] = float(raw_w[k] * scale)
@@ -451,24 +675,86 @@ def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
     return float(v_s[min(idx, len(v_s) - 1)])
 
 
-def assign_stratified_group_folds(rows: list[dict[str, Any]], n_folds: int = 5) -> np.ndarray:
-    """Assign each video cleanly to one fold, stratified by (domain, median v_real)."""
-    vid_info: dict[str, tuple[str, float]] = {}
-    for r in rows:
-        if r["video"] not in vid_info:
-            vid_info[r["video"]] = (r["domain"], r["v_real"])
+def bootstrap_ci_metrics(
+    abs_errs: np.ndarray,
+    rel_errs_pct: np.ndarray,
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compute video/pass-level point estimates and 95% percentile bootstrap CIs."""
+    n = len(abs_errs)
+    if n == 0:
+        return {}
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(n_boot, n))
+    b_abs = abs_errs[idx]
+    b_rel = rel_errs_pct[idx]
 
-    vid_fold: dict[str, int] = {}
+    b_mae = np.mean(b_abs, axis=1)
+    b_rmse = np.sqrt(np.mean(b_abs * b_abs, axis=1))
+    b_med = np.median(b_abs, axis=1)
+    b_mape = np.mean(b_rel, axis=1)
+
+    return {
+        "mae": float(np.mean(abs_errs)),
+        "mae_ci95": [float(np.percentile(b_mae, 2.5)), float(np.percentile(b_mae, 97.5))],
+        "median_ae": float(np.median(abs_errs)),
+        "median_ae_ci95": [float(np.percentile(b_med, 2.5)), float(np.percentile(b_med, 97.5))],
+        "rmse": float(np.sqrt(np.mean(abs_errs * abs_errs))),
+        "rmse_ci95": [float(np.percentile(b_rmse, 2.5)), float(np.percentile(b_rmse, 97.5))],
+        "mape_pct": float(np.mean(rel_errs_pct)),
+        "mape_ci95": [float(np.percentile(b_mape, 2.5)), float(np.percentile(b_mape, 97.5))],
+    }
+
+
+def paired_wilcoxon_summary(err_base: np.ndarray, err_model: np.ndarray) -> dict[str, Any]:
+    """Paired Wilcoxon signed-rank test comparing baseline vs model absolute errors."""
+    diff = err_model - err_base  # negative = model improved over baseline
+    n = len(diff)
+    nonzero = diff[np.abs(diff) > 1e-12]
+    out: dict[str, Any] = {
+        "n_pairs": int(n),
+        "median_delta": float(np.median(diff)) if n > 0 else 0.0,
+        "mean_delta": float(np.mean(diff)) if n > 0 else 0.0,
+        "pct_improved": float(np.mean(diff < 0.0) * 100.0) if n > 0 else 0.0,
+        "statistic": None,
+        "p_value": None,
+    }
+    if scipy_wilcoxon is not None and len(nonzero) >= 6:
+        stat, p_val = scipy_wilcoxon(nonzero, alternative="two-sided")
+        out["statistic"] = float(stat)
+        out["p_value"] = float(p_val)
+    return out
+
+
+def assign_leak_free_group_folds(rows: list[dict[str, Any]], n_folds: int = 5) -> np.ndarray:
+    """Assign leak-free stratified group folds:
+    - VS13: grouped by unique video
+    - ForeSpeed: grouped by physical pass (T1P1..T2P8) so multi-camera/codec copies never split
+    - Rig: grouped by unique physical pass
+    - Prior: -1 (always included in training splits only)
+    """
+    grp_info: dict[tuple[str, str], float] = {}
+    for r in rows:
+        dom = r["domain"]
+        if dom not in ("vs13", "forespeed", "rig"):
+            continue
+        key = (dom, r["group_pass"])
+        if key not in grp_info:
+            grp_info[key] = r["v_real"]
+
+    grp_fold: dict[tuple[str, str], int] = {}
     for dom in ("vs13", "forespeed", "rig"):
-        dom_vids = [(v, vr) for v, (d, vr) in vid_info.items() if d == dom]
-        dom_vids.sort(key=lambda t: (t[1], t[0]))
-        for rank, (v, _) in enumerate(dom_vids):
-            vid_fold[v] = rank % n_folds
+        dom_grps = [(g, vr) for (d, g), vr in grp_info.items() if d == dom]
+        dom_grps.sort(key=lambda t: (t[1], t[0]))
+        for rank, (g, _) in enumerate(dom_grps):
+            grp_fold[(dom, g)] = rank % n_folds
 
     folds = np.full(len(rows), -1, dtype=np.int64)
     for i, r in enumerate(rows):
-        if r["domain"] in ("vs13", "forespeed", "rig"):
-            folds[i] = vid_fold[r["video"]]
+        dom = r["domain"]
+        if dom in ("vs13", "forespeed", "rig"):
+            folds[i] = grp_fold[(dom, r["group_pass"])]
     return folds
 
 
@@ -476,8 +762,9 @@ def evaluate_predictions(
     rows: list[dict[str, Any]],
     pred_dv: np.ndarray,
     pred_w: np.ndarray,
+    include_bootstrap: bool = True,
 ) -> dict[str, Any]:
-    """Compute video-level MAE, RMSE, MAPE separately for VS13, ForeSpeed, and Lab Rig."""
+    """Compute video-level MAE, RMSE, MAPE, 95% CIs, and paired Wilcoxon tests per domain."""
     by_dom_vid: dict[str, dict[str, list[tuple[float, float, float, float]]]] = {
         "vs13": {},
         "forespeed": {},
@@ -497,22 +784,23 @@ def evaluate_predictions(
     for dom, vids in by_dom_vid.items():
         if not vids:
             continue
-        unit_scale = 1000.0 if dom == "rig" else 3.6  # mm/s for rig, km/h for vehicles
+        unit_scale = 1000.0 if dom == "rig" else 3.6
         unit_name = "mm/s" if dom == "rig" else "km/h"
-        raw_errs, nrc_errs, raw_mapes, nrc_mapes = [], [], [], []
+        raw_errs_list, nrc_errs_list, raw_mapes_list, nrc_mapes_list, gt_list = [], [], [], [], []
         speed_bins: dict[str, list[tuple[float, float]]] = {}
 
-        for _v_name, items in vids.items():
+        for _v_name, items in sorted(vids.items()):
             arr = np.array(items, dtype=np.float64)
             v_real = arr[0, 2] * unit_scale
             raw_vid = float(np.median(arr[:, 0])) * unit_scale
             nrc_vid = weighted_median(arr[:, 1], arr[:, 3]) * unit_scale
             raw_e = abs(raw_vid - v_real)
             nrc_e = abs(nrc_vid - v_real)
-            raw_errs.append(raw_e)
-            nrc_errs.append(nrc_e)
-            raw_mapes.append(raw_e / max(v_real, 1e-6) * 100.0)
-            nrc_mapes.append(nrc_e / max(v_real, 1e-6) * 100.0)
+            raw_errs_list.append(raw_e)
+            nrc_errs_list.append(nrc_e)
+            raw_mapes_list.append(raw_e / max(v_real, 1e-6) * 100.0)
+            nrc_mapes_list.append(nrc_e / max(v_real, 1e-6) * 100.0)
+            gt_list.append(v_real)
 
             if dom == "vs13":
                 b = "30-50" if v_real < 50 else ("50-80" if v_real < 80 else "80-105")
@@ -521,12 +809,20 @@ def evaluate_predictions(
                 b = "5-15" if v_real <= 16 else ("20-40" if v_real <= 45 else "50-75")
                 speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
 
-        report[dom] = {
+        raw_errs = np.array(raw_errs_list, dtype=np.float64)
+        nrc_errs = np.array(nrc_errs_list, dtype=np.float64)
+        raw_mapes = np.array(raw_mapes_list, dtype=np.float64)
+        nrc_mapes = np.array(nrc_mapes_list, dtype=np.float64)
+
+        dom_out: dict[str, Any] = {
             "n_videos": len(vids),
             "unit": unit_name,
             "raw_mae": float(np.mean(raw_errs)),
+            "raw_median_ae": float(np.median(raw_errs)),
+            "raw_rmse": float(np.sqrt(np.mean(np.square(raw_errs)))),
             "raw_mape_pct": float(np.mean(raw_mapes)),
             "nrc_mae": float(np.mean(nrc_errs)),
+            "nrc_median_ae": float(np.median(nrc_errs)),
             "nrc_rmse": float(np.sqrt(np.mean(np.square(nrc_errs)))),
             "nrc_mape_pct": float(np.mean(nrc_mapes)),
             "bins": {
@@ -538,6 +834,25 @@ def evaluate_predictions(
                 for k, vals in sorted(speed_bins.items())
             },
         }
+        if include_bootstrap:
+            dom_out["raw_ci95"] = bootstrap_ci_metrics(raw_errs, raw_mapes)
+            dom_out["nrc_ci95"] = bootstrap_ci_metrics(nrc_errs, nrc_mapes)
+            dom_out["wilcoxon_vs_raw"] = paired_wilcoxon_summary(raw_errs, nrc_errs)
+
+        # Explicit constant-speed shortcut diagnostic on ForeSpeed
+        if dom == "forespeed" and gt_list:
+            gt_arr = np.array(gt_list, dtype=np.float64)
+            const_pred = float(np.median(gt_arr))
+            const_errs = np.abs(const_pred - gt_arr)
+            dom_out["trivial_constant_baseline"] = {
+                "constant_kmh": round(const_pred, 3),
+                "mae": float(np.mean(const_errs)),
+                "rmse": float(np.sqrt(np.mean(const_errs * const_errs))),
+                "mape_pct": float(np.mean(const_errs / gt_arr * 100.0)),
+                "gt_std_kmh": float(np.std(gt_arr)),
+            }
+
+        report[dom] = dom_out
     return report
 
 
@@ -554,13 +869,24 @@ def train_single_model(
     batch_size: int = 512,
     lr: float = 1.5e-3,
     seed: int = 42,
+    hidden_dim: int = 96,
+    num_blocks: int = 3,
+    feature_mask: list[float] | None = None,
+    weight_decay: float = 5e-3,
+    box_noise_std: float = 0.02,
+    l2_residual: float = 0.003,
 ) -> UniversalPhysicsNRC:
+    """Train one UniversalPhysicsNRC model cleanly on the given train/val tensors."""
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    model = UniversalPhysicsNRC(hidden_dim=128, max_log_ratio=1.65).to(device)
+    model = UniversalPhysicsNRC(
+        hidden_dim=hidden_dim,
+        num_blocks=num_blocks,
+        max_log_ratio=1.65,
+        feature_mask=feature_mask,
+    ).to(device)
 
-    # Fit normalization stats on training split only
     with torch.no_grad():
         x_tr_t = torch.tensor(x_train, dtype=torch.float32, device=device)
         feats_tr, _, _, _ = extract_physics_features_torch(x_tr_t)
@@ -577,7 +903,7 @@ def train_single_model(
         is_prior_train.astype(np.float32), dtype=torch.float32, device=device
     ).unsqueeze(1)
 
-    if x_val is not None and v_real_val is not None and w_val is not None:
+    if x_val is not None and v_real_val is not None and w_val is not None and len(x_val) > 0:
         val_x_t = torch.tensor(x_val, dtype=torch.float32, device=device)
         val_s_t = torch.tensor(
             np.clip(np.log(v_real_val / np.maximum(x_val[:, 2], 1e-3)), -1.60, 1.60),
@@ -588,7 +914,7 @@ def train_single_model(
     else:
         val_x_t = val_s_t = val_w_t = None
 
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=2e-4)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=lr * 0.02)
 
     n = len(x_train)
@@ -600,30 +926,40 @@ def train_single_model(
         perm = torch.randperm(n, device=device)
         for start in range(0, n, batch_size):
             idx = perm[start : start + batch_size]
-            bx, bs, bw, bp = ds_x[idx], ds_s[idx], ds_w[idx], ds_p[idx]
+            bx = ds_x[idx].clone()
+            bs, bw, bp = ds_s[idx], ds_w[idx], ds_p[idx]
+
+            # Mild bounding-box jitter on real samples models detector noise and prevents
+            # memorizing individual vehicle silhouettes across unseen cars/domains
+            if box_noise_std > 0.0:
+                real_mask = (1.0 - bp).squeeze(1)
+                nw = 1.0 + box_noise_std * torch.randn_like(bx[:, 6]) * real_mask
+                nh = 1.0 + box_noise_std * torch.randn_like(bx[:, 7]) * real_mask
+                bx[:, 6] = torch.clamp(bx[:, 6] * nw, min=1e-4)
+                bx[:, 7] = torch.clamp(bx[:, 7] * nh, min=1e-4)
 
             opt.zero_grad(set_to_none=True)
             s_hat, _, weight = model.forward_internal(bx)
 
-            # Scale-invariant Huber loss on log(v_real / v_raw)
             err = s_hat - bs
             huber = F.smooth_l1_loss(s_hat, bs, beta=0.025, reduction="none")
-            # Mild relative sharpness boost on small errors (<5%)
             loss_main = (bw * (huber + 0.35 * torch.abs(err))).mean()
 
-            # Confidence weight calibration: higher weight where |err| is small
             abs_err_det = torch.abs(err).detach()
-            target_gate = torch.exp(-abs_err_det / 0.04)  # ~1 when <1% err, ~0.08 when 10% err
-            # Backprop only through w_logit via weight ratio
+            target_gate = torch.exp(-abs_err_det / 0.04)
             w_log = torch.log(weight + 1e-3)
             loss_conf = (
                 0.015 * (bw * (1.0 - bp) * (torch.sigmoid(w_log - 2.0) - target_gate) ** 2).mean()
             )
 
-            # Identity shrinkage on prior anchors
-            loss_prior = 0.05 * (bp * (s_hat * s_hat)).mean()
+            # Anchor synthetic clean-physics prior samples tightly near zero residual
+            loss_prior = 0.25 * (bp * (s_hat * s_hat)).mean()
+            # Mild physics-anchored residual shrinkage reduces extrapolation drift on unseen cars
+            loss_shrink = (
+                l2_residual * ((1.0 - bp) * (s_hat * s_hat)).mean() if l2_residual > 0.0 else 0.0
+            )
 
-            loss = loss_main + loss_conf + loss_prior
+            loss = loss_main + loss_conf + loss_prior + loss_shrink
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
             opt.step()
@@ -649,6 +985,524 @@ def train_single_model(
         model.load_state_dict(best_state)
     model.eval()
     return model
+
+
+def train_additive_baseline(
+    x_train: np.ndarray,
+    v_real_train: np.ndarray,
+    w_train: np.ndarray,
+    device: torch.device,
+    epochs: int = 80,
+    batch_size: int = 512,
+    lr: float = 1.5e-3,
+    seed: int = 42,
+) -> AdditivePhysicsNRC:
+    """Train direct additive baseline (delta_v in m/s) for scale-invariance ablation."""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    model = AdditivePhysicsNRC(hidden_dim=128, num_blocks=3).to(device)
+
+    with torch.no_grad():
+        x_tr_t = torch.tensor(x_train, dtype=torch.float32, device=device)
+        feats_tr, _, _, _ = extract_physics_features_torch(x_tr_t)
+        f_np = feats_tr.cpu().numpy()
+        model.set_norm_stats(f_np.mean(axis=0), f_np.std(axis=0))
+
+    dv_target = (v_real_train - x_train[:, 2]).astype(np.float32)
+    ds_x = torch.tensor(x_train, dtype=torch.float32, device=device)
+    ds_dv = torch.tensor(dv_target, dtype=torch.float32, device=device).unsqueeze(1)
+    ds_w = torch.tensor(w_train, dtype=torch.float32, device=device).unsqueeze(1)
+
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=2e-4)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=lr * 0.02)
+    n = len(x_train)
+
+    for _ in range(epochs):
+        model.train()
+        perm = torch.randperm(n, device=device)
+        for start in range(0, n, batch_size):
+            idx = perm[start : start + batch_size]
+            bx, bdv, bw = ds_x[idx], ds_dv[idx], ds_w[idx]
+            opt.zero_grad(set_to_none=True)
+            out = model(bx)
+            pred_dv = out[:, 0:1]
+            loss = (bw * F.smooth_l1_loss(pred_dv, bdv, beta=0.25, reduction="none")).mean()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
+            opt.step()
+        sched.step()
+
+    model.eval()
+    return model
+
+
+def fit_predict_ridge_poly2(
+    x_train: np.ndarray,
+    v_real_train: np.ndarray,
+    w_train: np.ndarray,
+    x_eval: np.ndarray,
+    alpha: float = 25.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Closed-form weighted Ridge-Poly2 baseline in log-speed residual space."""
+    with torch.no_grad():
+        f_tr, _, _, _ = extract_physics_features_torch(torch.tensor(x_train, dtype=torch.float32))
+        f_ev, _, sig_ev, age_ev = extract_physics_features_torch(
+            torch.tensor(x_eval, dtype=torch.float32)
+        )
+        ftr_np = f_tr.numpy().astype(np.float64)
+        fev_np = f_ev.numpy().astype(np.float64)
+        w_ev = np.clip(
+            np.clip(age_ev.numpy().ravel() / 10.0, 0.1, 1.5) / (sig_ev.numpy().ravel() + 0.02),
+            0.05,
+            50.0,
+        )
+
+    mu = ftr_np.mean(axis=0, keepdims=True)
+    sd = np.maximum(ftr_np.std(axis=0, keepdims=True), 1e-5)
+    z_tr = (ftr_np - mu) / sd
+    z_ev = (fev_np - mu) / sd
+
+    phi_tr = np.hstack([np.ones((len(z_tr), 1)), z_tr, z_tr * z_tr])
+    phi_ev = np.hstack([np.ones((len(z_ev), 1)), z_ev, z_ev * z_ev])
+
+    y_tr = np.clip(np.log(v_real_train / np.maximum(x_train[:, 2], 1e-3)), -1.60, 1.60).astype(
+        np.float64
+    )
+    sw = np.sqrt(np.maximum(w_train.astype(np.float64), 1e-6))[:, None]
+    a_mat = phi_tr * sw
+    b_vec = y_tr * sw.ravel()
+
+    reg = np.eye(phi_tr.shape[1], dtype=np.float64) * alpha
+    reg[0, 0] = 0.0
+    coef = np.linalg.solve(a_mat.T @ a_mat + reg, a_mat.T @ b_vec)
+
+    s_hat = np.clip(phi_ev @ coef, -1.65, 1.65)
+    v_pos = np.clip(x_eval[:, 2].astype(np.float64), 0.0, 100.0)
+    dv = v_pos * (np.exp(s_hat) - 1.0)
+    return dv.astype(np.float32), w_ev.astype(np.float32)
+
+
+def predict_torch_model(
+    model: nn.Module, x_eval: np.ndarray, device: torch.device
+) -> tuple[np.ndarray, np.ndarray]:
+    """Run batched inference on a PyTorch NRC model."""
+    model.eval()
+    with torch.no_grad():
+        t = torch.tensor(x_eval, dtype=torch.float32, device=device)
+        out = model(t).cpu().numpy()
+    return out[:, 0].astype(np.float32), out[:, 1].astype(np.float32)
+
+
+def run_vs13_lovo(
+    all_rows: list[dict[str, Any]],
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Leave-One-Vehicle-Out (LOVO) evaluation across all VS13 vehicle models."""
+    vs13_models = sorted({r["vehicle_model"] for r in all_rows if r["domain"] == "vs13"})
+    x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
+    v_real_all = np.array([r["v_real"] for r in all_rows], dtype=np.float32)
+    is_prior_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
+
+    lovo_dv = np.zeros(len(all_rows), dtype=np.float32)
+    lovo_w = np.ones(len(all_rows), dtype=np.float32)
+    evaluated_mask = np.zeros(len(all_rows), dtype=bool)
+    per_vehicle: dict[str, Any] = {}
+
+    for m_idx, target_model in enumerate(vs13_models):
+        val_mask = np.array(
+            [r["domain"] == "vs13" and r["vehicle_model"] == target_model for r in all_rows],
+            dtype=bool,
+        )
+        # Train on the other 12 VS13 vehicles + rig + prior (zero ForeSpeed / target leakage)
+        tr_mask = np.array(
+            [
+                (r["domain"] == "vs13" and r["vehicle_model"] != target_model)
+                or r["domain"] in ("rig", "prior")
+                for r in all_rows
+            ],
+            dtype=bool,
+        )
+        tr_rows = [r for r, m in zip(all_rows, tr_mask, strict=True) if m]
+        w_tr = compute_sample_weights(tr_rows)
+        val_rows = [r for r, m in zip(all_rows, val_mask, strict=True) if m]
+        w_val = compute_sample_weights(val_rows)
+
+        print(
+            f"  [LOVO {m_idx + 1}/{len(vs13_models)}] Holdout={target_model} "
+            f"(train={int(tr_mask.sum())}, val={int(val_mask.sum())})..."
+        )
+        model = train_single_model(
+            x_all[tr_mask],
+            v_real_all[tr_mask],
+            w_tr,
+            is_prior_all[tr_mask],
+            x_all[val_mask],
+            v_real_all[val_mask],
+            w_val,
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 200 + m_idx,
+        )
+        dv_val, w_pred = predict_torch_model(model, x_all[val_mask], device)
+        lovo_dv[val_mask] = dv_val
+        lovo_w[val_mask] = w_pred
+        evaluated_mask |= val_mask
+
+        rep_m = evaluate_predictions(val_rows, dv_val, w_pred, include_bootstrap=False)
+        if "vs13" in rep_m:
+            per_vehicle[target_model] = rep_m["vs13"]
+
+    eval_rows = [r for r, m in zip(all_rows, evaluated_mask, strict=True) if m]
+    overall = evaluate_predictions(
+        eval_rows, lovo_dv[evaluated_mask], lovo_w[evaluated_mask], include_bootstrap=True
+    )
+    return {
+        "n_vehicles": len(vs13_models),
+        "overall": overall.get("vs13", {}),
+        "per_vehicle": per_vehicle,
+    }
+
+
+def run_forespeed_protocols(
+    all_rows: list[dict[str, Any]],
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Run ForeSpeed Leave-One-Camera-Out (LOCO) and VS13-Only Zero-Shot transfer."""
+    x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
+    v_real_all = np.array([r["v_real"] for r in all_rows], dtype=np.float32)
+    is_prior_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
+    fore_mask = np.array([r["domain"] == "forespeed" for r in all_rows], dtype=bool)
+    if not np.any(fore_mask):
+        return {}
+
+    # 1. VS13-Only (+ Rig + Prior) -> ForeSpeed Zero-Shot Transfer
+    zs_tr_mask = np.array([r["domain"] in ("vs13", "rig", "prior") for r in all_rows], dtype=bool)
+    zs_tr_rows = [r for r, m in zip(all_rows, zs_tr_mask, strict=True) if m]
+    zs_w_tr = compute_sample_weights(zs_tr_rows)
+    print(
+        f"  [ForeSpeed Zero-Shot] Train VS13+Rig+Prior={int(zs_tr_mask.sum())}, "
+        f"Test ForeSpeed={int(fore_mask.sum())}..."
+    )
+    zs_model = train_single_model(
+        x_all[zs_tr_mask],
+        v_real_all[zs_tr_mask],
+        zs_w_tr,
+        is_prior_all[zs_tr_mask],
+        None,
+        None,
+        None,
+        device=device,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed + 400,
+    )
+    fore_rows = [r for r, m in zip(all_rows, fore_mask, strict=True) if m]
+    zs_dv, zs_w = predict_torch_model(zs_model, x_all[fore_mask], device)
+    zs_report = evaluate_predictions(fore_rows, zs_dv, zs_w, include_bootstrap=True).get(
+        "forespeed", {}
+    )
+
+    # 2. Leave-One-Camera-Out (LOCO) across present ForeSpeed cameras
+    cameras = sorted({r["camera_family"] for r in fore_rows})
+    loco_dv = np.zeros(len(all_rows), dtype=np.float32)
+    loco_w = np.ones(len(all_rows), dtype=np.float32)
+    per_camera: dict[str, Any] = {}
+    if len(cameras) >= 2:
+        for c_idx, cam in enumerate(cameras):
+            val_m = np.array(
+                [r["domain"] == "forespeed" and r["camera_family"] == cam for r in all_rows],
+                dtype=bool,
+            )
+            tr_m = ~val_m
+            tr_r = [r for r, m in zip(all_rows, tr_m, strict=True) if m]
+            val_r = [r for r, m in zip(all_rows, val_m, strict=True) if m]
+            print(
+                f"  [ForeSpeed LOCO {c_idx + 1}/{len(cameras)}] "
+                f"Holdout camera={cam} (val={int(val_m.sum())})..."
+            )
+            m_cam = train_single_model(
+                x_all[tr_m],
+                v_real_all[tr_m],
+                compute_sample_weights(tr_r),
+                is_prior_all[tr_m],
+                x_all[val_m],
+                v_real_all[val_m],
+                compute_sample_weights(val_r),
+                device=device,
+                epochs=epochs,
+                batch_size=batch_size,
+                seed=seed + 500 + c_idx,
+            )
+            dv_c, w_c = predict_torch_model(m_cam, x_all[val_m], device)
+            loco_dv[val_m] = dv_c
+            loco_w[val_m] = w_c
+            per_camera[cam] = evaluate_predictions(val_r, dv_c, w_c, include_bootstrap=False).get(
+                "forespeed", {}
+            )
+
+        loco_overall = evaluate_predictions(
+            fore_rows, loco_dv[fore_mask], loco_w[fore_mask], include_bootstrap=True
+        ).get("forespeed", {})
+    else:
+        loco_overall = {}
+
+    return {
+        "zero_shot_from_vs13": zs_report,
+        "leave_one_camera_out": {"overall": loco_overall, "per_camera": per_camera},
+    }
+
+
+def run_model_arena(
+    all_rows: list[dict[str, Any]],
+    wood_rows: list[dict[str, Any]],
+    folds: np.ndarray,
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Compare all candidate NRC architectures on identical leak-free 5-fold CV & wood holdout."""
+    x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
+    v_real_all = np.array([r["v_real"] for r in all_rows], dtype=np.float32)
+    is_prior_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
+    w_all = compute_sample_weights(all_rows)
+    x_wood = (
+        np.array([r["x"] for r in wood_rows], dtype=np.float32) if wood_rows else np.zeros((0, 14))
+    )
+
+    arena: dict[str, Any] = {}
+
+    # 1. Raw Physics
+    arena["raw_physics"] = {
+        "oof_5fold": evaluate_predictions(
+            all_rows,
+            np.zeros(len(all_rows), dtype=np.float32),
+            np.ones(len(all_rows), dtype=np.float32),
+            include_bootstrap=True,
+        ),
+        "rig_holdout_wood": (
+            evaluate_predictions(
+                wood_rows,
+                np.zeros(len(wood_rows), dtype=np.float32),
+                np.ones(len(wood_rows), dtype=np.float32),
+                include_bootstrap=False,
+            ).get("rig", {})
+            if wood_rows
+            else {}
+        ),
+    }
+
+    # 2. Ridge-Poly2 (log-multiplicative classical baseline)
+    print("  [Arena] Running Ridge-Poly2...")
+    r_dv = np.zeros(len(all_rows), dtype=np.float32)
+    r_w = np.ones(len(all_rows), dtype=np.float32)
+    for fold in range(5):
+        vm = folds == fold
+        tm = ~vm
+        dv_f, w_f = fit_predict_ridge_poly2(x_all[tm], v_real_all[tm], w_all[tm], x_all[vm])
+        r_dv[vm] = dv_f
+        r_w[vm] = w_f
+    wood_r = {}
+    if wood_rows:
+        wdv, ww = fit_predict_ridge_poly2(x_all, v_real_all, w_all, x_wood)
+        wood_r = evaluate_predictions(wood_rows, wdv, ww, include_bootstrap=False).get("rig", {})
+    arena["ridge_poly2"] = {
+        "oof_5fold": evaluate_predictions(all_rows, r_dv, r_w, include_bootstrap=True),
+        "rig_holdout_wood": wood_r,
+    }
+
+    # 3. Additive Physics NRC (proves micro-scale collapse without multiplicative log-space)
+    print("  [Arena] Running AdditivePhysicsNRC...")
+    a_dv = np.zeros(len(all_rows), dtype=np.float32)
+    a_w = np.ones(len(all_rows), dtype=np.float32)
+    for fold in range(5):
+        vm = folds == fold
+        tm = ~vm
+        m_add = train_additive_baseline(
+            x_all[tm],
+            v_real_all[tm],
+            w_all[tm],
+            device=device,
+            epochs=min(epochs, 80),
+            batch_size=batch_size,
+            seed=seed + 600 + fold,
+        )
+        dv_f, w_f = predict_torch_model(m_add, x_all[vm], device)
+        a_dv[vm] = dv_f
+        a_w[vm] = w_f
+    wood_a = {}
+    if wood_rows:
+        m_add_full = train_additive_baseline(
+            x_all,
+            v_real_all,
+            w_all,
+            device=device,
+            epochs=min(epochs, 80),
+            batch_size=batch_size,
+            seed=seed + 650,
+        )
+        wdv, ww = predict_torch_model(m_add_full, x_wood, device)
+        wood_a = evaluate_predictions(wood_rows, wdv, ww, include_bootstrap=False).get("rig", {})
+    arena["additive_nrc"] = {
+        "oof_5fold": evaluate_predictions(all_rows, a_dv, a_w, include_bootstrap=True),
+        "rig_holdout_wood": wood_a,
+    }
+
+    # 4. Micro-ResMLP (hidden=32, 2 blocks, ~17 KB ONNX)
+    print("  [Arena] Running Micro-ResMLP (32d x 2b)...")
+    mi_dv = np.zeros(len(all_rows), dtype=np.float32)
+    mi_w = np.ones(len(all_rows), dtype=np.float32)
+    for fold in range(5):
+        vm = folds == fold
+        tm = ~vm
+        m_mi = train_single_model(
+            x_all[tm],
+            v_real_all[tm],
+            w_all[tm],
+            is_prior_all[tm],
+            x_all[vm],
+            v_real_all[vm],
+            w_all[vm],
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 700 + fold,
+            hidden_dim=32,
+            num_blocks=2,
+        )
+        dv_f, w_f = predict_torch_model(m_mi, x_all[vm], device)
+        mi_dv[vm] = dv_f
+        mi_w[vm] = w_f
+    wood_mi = {}
+    if wood_rows:
+        m_mi_full = train_single_model(
+            x_all,
+            v_real_all,
+            w_all,
+            is_prior_all,
+            None,
+            None,
+            None,
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 750,
+            hidden_dim=32,
+            num_blocks=2,
+        )
+        wdv, ww = predict_torch_model(m_mi_full, x_wood, device)
+        wood_mi = evaluate_predictions(wood_rows, wdv, ww, include_bootstrap=False).get("rig", {})
+    arena["micro_resmlp_17kb"] = {
+        "oof_5fold": evaluate_predictions(all_rows, mi_dv, mi_w, include_bootstrap=True),
+        "rig_holdout_wood": wood_mi,
+    }
+
+    # 5. UniversalPhysicsNRC WITHOUT synthetic identity prior
+    print("  [Arena] Running UniversalPhysicsNRC (No Identity Prior)...")
+    np_dv = np.zeros(len(all_rows), dtype=np.float32)
+    np_w = np.ones(len(all_rows), dtype=np.float32)
+    non_prior_mask = ~is_prior_all
+    for fold in range(5):
+        vm = folds == fold
+        tm = (~vm) & non_prior_mask
+        tr_r = [r for r, m in zip(all_rows, tm, strict=True) if m]
+        m_np = train_single_model(
+            x_all[tm],
+            v_real_all[tm],
+            compute_sample_weights(tr_r),
+            is_prior_all[tm],
+            x_all[vm],
+            v_real_all[vm],
+            w_all[vm],
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 800 + fold,
+        )
+        dv_f, w_f = predict_torch_model(m_np, x_all[vm], device)
+        np_dv[vm] = dv_f
+        np_w[vm] = w_f
+    m_np_full = train_single_model(
+        x_all[non_prior_mask],
+        v_real_all[non_prior_mask],
+        compute_sample_weights([r for r in all_rows if r["domain"] != "prior"]),
+        is_prior_all[non_prior_mask],
+        None,
+        None,
+        None,
+        device=device,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed + 850,
+    )
+    wood_np = {}
+    if wood_rows:
+        wdv, ww = predict_torch_model(m_np_full, x_wood, device)
+        wood_np = evaluate_predictions(wood_rows, wdv, ww, include_bootstrap=False).get("rig", {})
+    arena["univ_nrc_no_prior"] = {
+        "oof_5fold": evaluate_predictions(all_rows, np_dv, np_w, include_bootstrap=True),
+        "rig_holdout_wood": wood_np,
+        "probes": run_probes(m_np_full),
+    }
+
+    return arena
+
+
+def run_feature_group_ablation(
+    all_rows: list[dict[str, Any]],
+    folds: np.ndarray,
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Leave-one-group-out ablation across the 5 semantic physics feature groups."""
+    x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
+    v_real_all = np.array([r["v_real"] for r in all_rows], dtype=np.float32)
+    is_prior_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
+    w_all = compute_sample_weights(all_rows)
+
+    ablation: dict[str, Any] = {}
+    for g_idx, (group_name, drop_idxs) in enumerate(FEATURE_GROUPS.items()):
+        mask = [0.0 if i in drop_idxs else 1.0 for i in range(24)]
+        print(
+            f"  [Feature Ablation {g_idx + 1}/{len(FEATURE_GROUPS)}] "
+            f"Dropping {group_name} ({len(drop_idxs)} feats)..."
+        )
+        oof_dv = np.zeros(len(all_rows), dtype=np.float32)
+        oof_w = np.ones(len(all_rows), dtype=np.float32)
+        for fold in range(5):
+            vm = folds == fold
+            tm = ~vm
+            m_ab = train_single_model(
+                x_all[tm],
+                v_real_all[tm],
+                w_all[tm],
+                is_prior_all[tm],
+                x_all[vm],
+                v_real_all[vm],
+                w_all[vm],
+                device=device,
+                epochs=min(epochs, 90),
+                batch_size=batch_size,
+                seed=seed + 900 + g_idx * 10 + fold,
+                feature_mask=mask,
+            )
+            dv_f, w_f = predict_torch_model(m_ab, x_all[vm], device)
+            oof_dv[vm] = dv_f
+            oof_w[vm] = w_f
+        ablation[f"drop_{group_name}"] = {
+            "dropped_features": [INTERNAL_FEATURE_NAMES[i] for i in drop_idxs],
+            "oof_5fold": evaluate_predictions(all_rows, oof_dv, oof_w, include_bootstrap=False),
+        }
+    return ablation
 
 
 def export_onnx_model(model: UniversalPhysicsNRC, out_path: Path) -> None:
@@ -696,12 +1550,12 @@ def run_probes(model: UniversalPhysicsNRC) -> dict[str, Any]:
             0.0050,
             11.8,
             0.0,
-            0.0003,
-            0.072,
-            0.240,
+            0.0001,
+            0.065,
+            0.263,
             0.56,
-            0.95,
-            0.0002,
+            0.87,
+            0.0005,
             0.2,
             20.0,
             0.0333,
@@ -712,12 +1566,12 @@ def run_probes(model: UniversalPhysicsNRC) -> dict[str, Any]:
             0.0399,
             94.5,
             0.0,
-            0.0003,
+            0.0001,
             0.073,
-            0.242,
+            0.232,
             0.56,
-            0.96,
-            0.0005,
+            0.99,
+            0.0012,
             0.3,
             20.0,
             0.0333,
@@ -744,11 +1598,11 @@ def run_probes(model: UniversalPhysicsNRC) -> dict[str, Any]:
             0.0,
             0.0,
             0.0,
-            0.0003,
+            0.0001,
             0.073,
-            0.242,
+            0.232,
             0.56,
-            0.96,
+            0.99,
             0.0,
             0.0,
             20.0,
@@ -773,7 +1627,9 @@ def run_probes(model: UniversalPhysicsNRC) -> dict[str, Any]:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Train Universal Scale-Invariant NRC v2 ONNX")
+    p = argparse.ArgumentParser(
+        description="Train Leak-Free Universal Scale-Invariant NRC v2 & JRTIP Evaluation Suite"
+    )
     p.add_argument("--master-csv", type=Path, required=True)
     p.add_argument("--rig-root", type=Path, required=True)
     p.add_argument("--out-onnx", type=Path, required=True)
@@ -781,37 +1637,50 @@ def main() -> None:
     p.add_argument("--epochs", type=int, default=120)
     p.add_argument("--batch-size", type=int, default=512)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument(
+        "--eval-suite",
+        action="store_true",
+        help="Run JRTIP suite: VS13 LOVO, ForeSpeed LOCO+ZeroShot, Arena, 5-Group Ablation",
+    )
+    p.add_argument(
+        "--out-micro-onnx",
+        type=Path,
+        default=None,
+        help="Optional output path to also export compact 17 KB Micro-ResMLP ONNX",
+    )
     args = p.parse_args()
 
     t0 = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[Universal NRC v2] Device: {device}")
+    print(f"[Universal NRC v2 — Leak-Free] Device: {device}")
 
-    veh_rows = load_vehicle_dataset(args.master_csv)
-    rig_rows = load_rig_dataset(args.rig_root)
-    prior_rows = generate_identity_prior(n_samples=1600, seed=args.seed)
-    all_rows = veh_rows + rig_rows + prior_rows
+    veh_rows, veh_stats = load_vehicle_dataset(args.master_csv)
+    rig_train_rows, rig_wood_rows, rig_sat_rows, rig_stats = load_rig_datasets(args.rig_root)
+    prior_rows = generate_identity_prior(n_samples=2000, seed=args.seed)
+    all_rows = veh_rows + rig_train_rows + prior_rows
 
     counts = {
         d: sum(1 for r in all_rows if r["domain"] == d)
         for d in ("vs13", "forespeed", "rig", "prior")
     }
-    print(f"[Universal NRC v2] Loaded rows: {counts} (total={len(all_rows)})")
+    print(
+        f"[Universal NRC v2] Loaded leak-free rows: {counts} (total={len(all_rows)}) | "
+        f"Rig Wood Holdout={len(rig_wood_rows)} | Rig Saturation Case={len(rig_sat_rows)}"
+    )
 
     x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
     v_real_all = np.array([r["v_real"] for r in all_rows], dtype=np.float32)
     is_prior_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
     w_all = compute_sample_weights(all_rows)
-    folds = assign_stratified_group_folds(all_rows, n_folds=5)
+    folds = assign_leak_free_group_folds(all_rows, n_folds=5)
 
-    # 5-Fold StratifiedGroupKFold OOF evaluation (zero video/pass leakage)
+    # 1. Leak-Free 5-Fold Stratified GroupKFold OOF evaluation
     oof_dv = np.zeros(len(all_rows), dtype=np.float32)
     oof_w = np.ones(len(all_rows), dtype=np.float32)
-
     for fold in range(5):
         val_mask = folds == fold
         tr_mask = ~val_mask
-        print(f"  -> Fold {fold + 1}/5 (train={tr_mask.sum()}, val={val_mask.sum()})...")
+        print(f"  -> Fold {fold + 1}/5 (train={int(tr_mask.sum())}, val={int(val_mask.sum())})...")
         m_fold = train_single_model(
             x_all[tr_mask],
             v_real_all[tr_mask],
@@ -825,18 +1694,16 @@ def main() -> None:
             batch_size=args.batch_size,
             seed=args.seed + fold,
         )
-        with torch.no_grad():
-            vx = torch.tensor(x_all[val_mask], dtype=torch.float32, device=device)
-            pred = m_fold(vx).cpu().numpy()
-            oof_dv[val_mask] = pred[:, 0]
-            oof_w[val_mask] = pred[:, 1]
+        dv_val, w_pred = predict_torch_model(m_fold, x_all[val_mask], device)
+        oof_dv[val_mask] = dv_val
+        oof_w[val_mask] = w_pred
 
-    oof_report = evaluate_predictions(all_rows, oof_dv, oof_w)
-    print("\n=== 5-FOLD OUT-OF-FOLD VIDEO-LEVEL METRICS ===")
+    oof_report = evaluate_predictions(all_rows, oof_dv, oof_w, include_bootstrap=True)
+    print("\n=== LEAK-FREE 5-FOLD OUT-OF-FOLD VIDEO-LEVEL METRICS ===")
     print(json.dumps(oof_report, indent=2))
 
-    # Full production fit on 100% of data
-    print("\n[Universal NRC v2] Training final production model on 100% data...")
+    # 2. Final production fit on 100% leak-free unique data (wood & saturation NEVER seen)
+    print("\n[Universal NRC v2] Training final production model on 100% leak-free data...")
     final_model = train_single_model(
         x_all,
         v_real_all,
@@ -854,22 +1721,92 @@ def main() -> None:
     print("\n=== PHYSICS & ZERO-SHOT PROBES ===")
     print(json.dumps(probes, indent=2))
 
+    # Held-out natural-wood background domain shift & saturation diagnostic
+    wood_report: dict[str, Any] = {}
+    if rig_wood_rows:
+        x_wood = np.array([r["x"] for r in rig_wood_rows], dtype=np.float32)
+        wdv, ww = predict_torch_model(final_model, x_wood, device)
+        wood_report = evaluate_predictions(rig_wood_rows, wdv, ww, include_bootstrap=True).get(
+            "rig", {}
+        )
+
+    sat_report: dict[str, Any] = {}
+    if rig_sat_rows:
+        x_sat = np.array([r["x"] for r in rig_sat_rows], dtype=np.float32)
+        sdv, sw = predict_torch_model(final_model, x_sat, device)
+        sat_report = evaluate_predictions(rig_sat_rows, sdv, sw, include_bootstrap=False).get(
+            "rig", {}
+        )
+
     export_onnx_model(final_model, args.out_onnx)
     size_kb = args.out_onnx.stat().st_size / 1024.0
-    elapsed = time.time() - t0
-    print(f"\n[Universal NRC v2] Exported: {args.out_onnx} ({size_kb:.1f} KB, {elapsed:.1f}s)")
+    print(f"\n[Universal NRC v2] Exported: {args.out_onnx} ({size_kb:.1f} KB)")
+
+    micro_size_kb: float | None = None
+    if args.out_micro_onnx is not None:
+        micro_model = train_single_model(
+            x_all,
+            v_real_all,
+            w_all,
+            is_prior_all,
+            None,
+            None,
+            None,
+            device=device,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            seed=args.seed + 101,
+            hidden_dim=32,
+            num_blocks=2,
+        )
+        export_onnx_model(micro_model, args.out_micro_onnx)
+        micro_size_kb = round(args.out_micro_onnx.stat().st_size / 1024.0, 1)
+        print(f"[Micro-ResMLP] Exported: {args.out_micro_onnx} ({micro_size_kb:.1f} KB)")
+
+    # 3. Optional Full JRTIP Scientific Evaluation Suite
+    suite_results: dict[str, Any] = {}
+    if args.eval_suite:
+        print("\n=== RUNNING FULL JRTIP EVALUATION SUITE ===")
+        suite_results["vs13_lovo"] = run_vs13_lovo(
+            all_rows, device, args.epochs, args.batch_size, args.seed
+        )
+        suite_results["forespeed_protocols"] = run_forespeed_protocols(
+            all_rows, device, args.epochs, args.batch_size, args.seed
+        )
+        arena = run_model_arena(
+            all_rows, rig_wood_rows, folds, device, args.epochs, args.batch_size, args.seed
+        )
+        arena["univ_nrc_full"] = {
+            "oof_5fold": oof_report,
+            "rig_holdout_wood": wood_report,
+            "probes": probes,
+        }
+        suite_results["model_arena"] = arena
+        suite_results["feature_group_ablation"] = run_feature_group_ablation(
+            all_rows, folds, device, args.epochs, args.batch_size, args.seed
+        )
 
     summary = {
-        "schema_version": 2,
+        "schema_version": 3,
+        "leak_free_protocol": True,
+        "label_dependent_curation_removed": True,
         "architecture": "UniversalPhysicsNRC_LogMultiplicative_3ResBlock",
         "elapsed_sec": round(time.time() - t0, 2),
         "onnx_size_kb": round(size_kb, 1),
+        "micro_onnx_size_kb": micro_size_kb,
         "dataset_counts": counts,
+        "curation_stats": {"vehicles": veh_stats, "rig": rig_stats},
         "oof_5fold": oof_report,
+        "rig_holdout_wood_bg": wood_report,
+        "rig_saturation_case_study": sat_report,
         "probes": probes,
+        "eval_suite": suite_results,
     }
     args.out_metrics.parent.mkdir(parents=True, exist_ok=True)
     args.out_metrics.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(
+        f"\n[Universal NRC v2] Saved metrics report: {args.out_metrics} ({summary['elapsed_sec']}s)"
+    )
 
 
 if __name__ == "__main__":

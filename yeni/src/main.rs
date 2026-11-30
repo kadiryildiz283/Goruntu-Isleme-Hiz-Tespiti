@@ -20,7 +20,6 @@ mod yolo {
     pub mod yolo;
 }
 
-use base64::Engine;
 use cpe::CpeEstimator;
 use scene::{ coco_name_to_id, CameraSpec, GroundSpec, SceneConfig, SceneValue, ValueSource };
 use std::env;
@@ -198,40 +197,9 @@ fn save_scene_to_json(scene: &SceneConfig, video_path: &Path, dest: &Path) -> Re
     Ok(())
 }
 
-// Videodan VLM (Qwen Vision) için temsili bir kareyi doğrudan belleğe (JPEG base64) çeker
+// Videodan VLM için örnek kare çıkarımı ortak helper::ask_qwen modülünden kullanılır
 fn extract_keyframe_for_vlm(video_path: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    let output = std::process::Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-ss", "00:00:01.5",
-            "-i", video_path.to_str().unwrap_or(""),
-            "-frames:v", "1",
-            "-f", "image2pipe",
-            "-vcodec", "mjpeg",
-            "-",
-        ])
-        .output();
-
-    let jpeg_bytes = match output {
-        Ok(out) if !out.stdout.is_empty() => out.stdout,
-        _ => {
-            let out2 = std::process::Command::new("ffmpeg")
-                .args([
-                    "-y",
-                    "-i", video_path.to_str().unwrap_or(""),
-                    "-frames:v", "1",
-                    "-f", "image2pipe",
-                    "-vcodec", "mjpeg",
-                    "-",
-                ])
-                .output()?;
-            if out2.stdout.is_empty() {
-                return Err("Videodan VLM için örnek kare çıkarılamadı".into());
-            }
-            out2.stdout
-        }
-    };
-    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg_bytes))
+    helper::ask_qwen::extract_keyframe_for_vlm(video_path)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -692,6 +660,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             gt, err_kmh, err_pct
         );
     }
+    let t = &output.timings;
+    println!(
+        "  Gerçek Zamanlılık (Rust)   : {:.1} FPS (hesap={:.1} ms | detect={:.1}, cpe_f={:.1}, cpe_nn={:.1}, sgpe={:.1}, kf={:.1}, nrc={:.1} ms | RSS={:.0} MB, {}T)",
+        t.compute_fps,
+        t.total_compute_ms,
+        t.detect_ms,
+        t.cpe_feat_ms,
+        t.cpe_infer_ms,
+        t.sgpe_ms,
+        t.dual_depth_kalman_ms,
+        t.nrc_infer_ms,
+        t.peak_rss_mb,
+        t.rayon_threads
+    );
     println!("  3B Hız Tablosu (CSV)       : {:?}", output.csv_path);
     println!("  CPE Öznitelikleri (CSV)    : {:?}", output.features_csv_path);
     println!("  14 NRC Öznitelikleri (CSV) : {:?}", output.nrc_csv_path);

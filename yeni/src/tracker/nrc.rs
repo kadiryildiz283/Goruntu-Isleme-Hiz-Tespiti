@@ -3,8 +3,9 @@
 // Çıktı: Result<(f64, f64), Box<dyn Error>> -> (delta_v_m_s, confidence_weight)
 
 use crate::helper::ask_qwen::resolve_path;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tract_onnx::prelude::*;
 
 pub type NrcOnnxModel = Arc<TypedRunnableModel>;
@@ -12,13 +13,14 @@ pub type NrcOnnxModel = Arc<TypedRunnableModel>;
 // Varsayılan şampiyon NRC ONNX model dosya adı
 pub const DEFAULT_NRC_ONNX: &str = "nrc_deep_physics.onnx";
 
-// NRC ONNX modelini diskten bir kez yükleyip süreç boyunca bellekte (OnceLock) tutar.
+// NRC ONNX modelini diskten bir kez yükleyip yol bazlı önbellekte tutar (ablasyonlarda çoklu model destekli).
 // Girdi şekli: [1, 14] f32, Çıktı şekli: [1, 2] f32 -> [delta_v_m_s, confidence_weight]
 pub fn load_nrc_model(model_path: &Path) -> Result<NrcOnnxModel, Box<dyn std::error::Error>> {
-    static CACHED_NRC: OnceLock<(PathBuf, NrcOnnxModel)> = OnceLock::new();
-    if let Some((cached_path, cached_model)) = CACHED_NRC.get() {
-        if cached_path == model_path {
-            return Ok(cached_model.clone());
+    static CACHED_NRCS: OnceLock<Mutex<HashMap<PathBuf, NrcOnnxModel>>> = OnceLock::new();
+    let cache = CACHED_NRCS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(model_path) {
+            return Ok(cached.clone());
         }
     }
     let model = tract_onnx::onnx()
@@ -26,7 +28,9 @@ pub fn load_nrc_model(model_path: &Path) -> Result<NrcOnnxModel, Box<dyn std::er
         .with_input_fact(0, InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 14)))?
         .into_optimized()?
         .into_runnable()?;
-    let _ = CACHED_NRC.set((model_path.to_path_buf(), model.clone()));
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(model_path.to_path_buf(), model.clone());
+    }
     Ok(model)
 }
 

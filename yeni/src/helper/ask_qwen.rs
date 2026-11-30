@@ -6,6 +6,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::RgbImage;
 use serde_json::{json, Value};
 use std::io::Cursor;
+use std::process::Command;
+use std::time::Instant;
 use std::{fs, path::{Path, PathBuf}};
 
 use crate::cpe::CpeEstimator;
@@ -66,8 +68,13 @@ impl VlmSceneInference {
             }
         }
 
-        // Araçlar için YOLO kutusu aynaları da içerdiğinden binek araç gövde genişliğini ayna payıyla düzelt
-        let effective_width_mm = if is_vehicle && (1600.0..=1900.0).contains(&self.estimated_target_width_mm) {
+        // Araçlar için YOLO kutusu aynaları da içerdiğinden binek araç gövde genişliğini ayna payıyla düzelt.
+        // Boş yol karesinde (t=0 anında araç kadrajda yokken) VLM width=0 veya <500mm döndürürse
+        // 10mm'ye çökmemek için güvenli binek araç sınıf önseli (2050mm) ile devam et.
+        let effective_width_mm = if is_vehicle
+            && (self.estimated_target_width_mm < 500.0
+                || (1600.0..=1900.0).contains(&self.estimated_target_width_mm))
+        {
             2050.0
         } else {
             self.estimated_target_width_mm.max(10.0)
@@ -186,12 +193,62 @@ pub fn ask_qwen(prompt: &str, image: &str) -> Result<Value, Box<dyn std::error::
         .map_err(|e| format!("Qwen geçerli JSON döndürmedi: {e}\nİçerik: {cleaned}"))?)
 }
 
-// kutsal_amac.md Madde 2 & 3: VLM ile otomatik hedef tespiti, sahne sınırları ve metrik boyut çıkarımı
-pub fn infer_scene_with_vlm(image_base64_or_path: &str) -> Result<VlmSceneInference, Box<dyn std::error::Error>> {
-    let prompt = r#"Analyze this video frame for an automated 3D speed and distance estimation system.
-Identify the primary target object / vehicle of interest, scene environment, ground/surface, camera perspective, and estimate metric dimensions.
+// Videodan VLM (Qwen Vision) için temsili bir kareyi doğrudan belleğe (JPEG base64) çeker.
+// Varsayılan olarak 1.5. saniyeyi dener; video daha kısaysa veya boş dönerse ilk kareyi alır.
+pub fn extract_keyframe_for_vlm(video_path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let output = Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-ss", "00:00:01.5",
+            "-i", video_path.to_str().unwrap_or(""),
+            "-frames:v", "1",
+            "-f", "image2pipe",
+            "-vcodec", "mjpeg",
+            "-",
+        ])
+        .output();
+
+    let jpeg_bytes = match output {
+        Ok(out) if !out.stdout.is_empty() => out.stdout,
+        _ => {
+            let out2 = Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-i", video_path.to_str().unwrap_or(""),
+                    "-frames:v", "1",
+                    "-f", "image2pipe",
+                    "-vcodec", "mjpeg",
+                    "-",
+                ])
+                .output()?;
+            if out2.stdout.is_empty() {
+                return Err("Videodan VLM için örnek kare çıkarılamadı".into());
+            }
+            out2.stdout
+        }
+    };
+    Ok(STANDARD.encode(jpeg_bytes))
+}
+
+// kutsal_amac.md Madde 2 & 3: VLM ile otomatik hedef tespiti, sahne sınırları ve metrik boyut çıkarımı.
+// İsteğe bağlı hedef sınıf ipucu (örn. "car, bus, truck" veya "ball") yalnızca kullanıcının
+// YOLO için belirttiği kaba sınıf bilgisini aktarır; marka/model/hız gibi hiçbir gizli bilgi içermez.
+pub fn infer_scene_with_vlm_hint(
+    image_base64_or_path: &str,
+    target_class_hint: Option<&str>,
+) -> Result<VlmSceneInference, Box<dyn std::error::Error>> {
+    let hint_line = match target_class_hint {
+        Some(h) if !h.trim().is_empty() => format!(
+            "The user specified the coarse target object category to track: '{}'. Estimate metric width/diameter strictly from visual appearance and scene context (do not guess specific speeds).\n",
+            h.trim()
+        ),
+        _ => String::new(),
+    };
+    let prompt = format!(
+        r#"Analyze this video frame for an automated 3D speed and distance estimation system.
+{hint_line}Identify the primary target object / vehicle of interest, scene environment, ground/surface, camera perspective, and estimate metric dimensions.
 Respond ONLY with a valid JSON object matching this schema:
-{
+{{
   "target_description": "brief description of target object or vehicle",
   "target_classes": ["ball" or "car" or "truck" or "person" or "bicycle" or "motorcycle" or "bus"],
   "coco_class_id": 32,
@@ -204,15 +261,64 @@ Respond ONLY with a valid JSON object matching this schema:
   "estimated_pitch_deg": 62.0,
   "estimated_hfov_deg": 65.0,
   "reference_objects": [
-     {"name": "description", "estimated_dimension_mm": 200.0}
+     {{"name": "description", "estimated_dimension_mm": 200.0}}
   ]
-}
-"#;
+}}
+"#
+    );
 
-    let json_val = ask_qwen(prompt, image_base64_or_path)?;
+    let json_val = ask_qwen(&prompt, image_base64_or_path)?;
     let parsed: VlmSceneInference = serde_json::from_value(json_val)
         .map_err(|e| format!("VLM sahne çıktısı beklenen şemaya uymadı: {e}"))?;
     Ok(parsed)
+}
+
+// Varsayılan ipuçsuz VLM sahne çıkarımı (mevcut çağrılarla geriye dönük uyumlu)
+pub fn infer_scene_with_vlm(image_base64_or_path: &str) -> Result<VlmSceneInference, Box<dyn std::error::Error>> {
+    infer_scene_with_vlm_hint(image_base64_or_path, None)
+}
+
+// Disk önbellekli (reproducible) VLM sahne çıkarımı: (VlmSceneInference, vlm_latency_ms, from_cache) döner
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[allow(dead_code)]
+struct CachedVlmEntry {
+    inference: VlmSceneInference,
+    vlm_latency_ms: f64,
+}
+
+// Bir video için tek seferlik (t=0) VLM çıkarımını önbellekli çalıştırır ve gecikmesini (ms) ölçer
+#[allow(dead_code)]
+pub fn infer_scene_with_vlm_cached(
+    video_path: &Path,
+    cache_dir: &Path,
+    cache_key: &str,
+    target_class_hint: Option<&str>,
+) -> Result<(VlmSceneInference, f64, bool), Box<dyn std::error::Error>> {
+    fs::create_dir_all(cache_dir)?;
+    let safe_key: String = cache_key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let cache_path = cache_dir.join(format!("{}.vlm.json", safe_key));
+    if cache_path.exists() {
+        if let Ok(raw) = fs::read_to_string(&cache_path) {
+            if let Ok(entry) = serde_json::from_str::<CachedVlmEntry>(&raw) {
+                return Ok((entry.inference, entry.vlm_latency_ms, true));
+            }
+        }
+    }
+
+    let t0 = Instant::now();
+    let keyframe_b64 = extract_keyframe_for_vlm(video_path)?;
+    let inference = infer_scene_with_vlm_hint(&keyframe_b64, target_class_hint)?;
+    let vlm_latency_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let entry = CachedVlmEntry {
+        inference: inference.clone(),
+        vlm_latency_ms,
+    };
+    let _ = fs::write(&cache_path, serde_json::to_string_pretty(&entry)?);
+    Ok((inference, vlm_latency_ms, false))
 }
 
 // JSON girdisindeki prompt ve görsel parametreleriyle ask_qwen fonksiyonunu çağırır

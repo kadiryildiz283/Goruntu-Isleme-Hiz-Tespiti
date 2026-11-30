@@ -10,7 +10,8 @@ use crate::geometry::{calibrate_video_ground_plane, GroundPlane, PinholeCamera};
 use crate::helper::ask_qwen::resolve_path;
 use crate::scene::{coco_id_to_name, CameraSpec, SceneConfig, ValueSource};
 use crate::tracker::{
-    compute_speed_profile_3d_with_options, SpeedRecord, SpeedSummary, TrackerFrame, NRC_FEATURE_NAMES,
+    compute_speed_profile_3d_with_config, SpeedRecord, SpeedSummary, TrackerFrame, TrackerOptions,
+    NRC_FEATURE_NAMES,
 };
 use crate::video::load_frames_to_ram;
 use crate::yolo::yolo::{draw_bbox, infer_frame_all, load_yolo_model};
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 // Ham tespit sonucu ve (tespit varsa) CPE öznitelikleri
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[allow(dead_code)]
 pub struct FrameDetection {
     pub frame_idx: usize,
@@ -34,10 +35,101 @@ pub struct FrameDetection {
     pub class_id: u32,
 }
 
+// Çoklu ablasyon ve değerlendirme kipi kıyaslamaları için dedektör+CPE ham tespit önbelleği
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct VideoDetectionCache {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub conf_threshold: f32,
+    pub target_classes: Vec<u32>,
+    pub decode_ms: f64,
+    pub detect_ms: f64,
+    pub static_filter_ms: f64,
+    pub cpe_feat_ms: f64,
+    pub detections: Vec<FrameDetection>,
+}
+
+// Modül bazlı gerçek zamanlılık gecikme ve bellek (RSS) profili (JRTIP değerlendirmesi için)
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct PipelineTimings {
+    pub total_frames: usize,
+    pub detected_frames: usize,
+    pub width: u32,
+    pub height: u32,
+    pub video_fps: f64,
+    pub rayon_threads: usize,
+    pub decode_ms: f64,
+    pub detect_ms: f64,
+    pub static_filter_ms: f64,
+    pub cpe_feat_ms: f64,
+    pub cpe_infer_ms: f64,
+    pub sgpe_ms: f64,
+    pub dual_depth_kalman_ms: f64,
+    pub nrc_infer_ms: f64,
+    pub csv_write_ms: f64,
+    pub render_bev_ms: f64,
+    pub total_compute_ms: f64,
+    pub total_end_to_end_ms: f64,
+    pub compute_fps: f64,
+    pub end_to_end_fps: f64,
+    pub peak_rss_mb: f64,
+}
+
+// Linux /proc/self/status üzerinden sürecin tepe bellek kullanımını (VmHWM, MB) okur
+pub fn read_peak_rss_mb() -> f64 {
+    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmHWM:") {
+                if let Some(kb_str) = rest.split_whitespace().next() {
+                    if let Ok(kb) = kb_str.parse::<f64>() {
+                        return kb / 1024.0;
+                    }
+                }
+            }
+        }
+    }
+    0.0
+}
+
+// Boru hattı çalışma ve ablasyon yapılandırması
+#[derive(Debug, Clone)]
+pub struct PipelineOptions {
+    pub render_video: bool,
+    pub active_time_window_sec: Option<(f64, f64)>,
+    pub detector: DetectorKind,
+    pub force_nrc: bool,
+    pub disable_sgpe: bool,
+    pub disable_nrc: bool,
+    pub nrc_model_override: Option<PathBuf>,
+    pub write_csvs: bool,
+    pub det_cache_path: Option<PathBuf>,
+}
+
+impl Default for PipelineOptions {
+    // Varsayılan tam boru hattı: YOLO26s + SGPE + CPE + DualDepth + Kalman + Evrensel NRC
+    fn default() -> Self {
+        Self {
+            render_video: false,
+            active_time_window_sec: None,
+            detector: DetectorKind::Yolo,
+            force_nrc: false,
+            disable_sgpe: false,
+            disable_nrc: false,
+            nrc_model_override: None,
+            write_csvs: true,
+            det_cache_path: None,
+        }
+    }
+}
+
 // Analiz süreci tam çıktı paketi
 #[allow(dead_code)]
 pub struct PipelineOutput {
     pub summary: SpeedSummary,
+    pub timings: PipelineTimings,
+    pub sgpe_used: bool,
+    pub sgpe_pitch_deg: Option<f64>,
     pub csv_path: PathBuf,
     pub features_csv_path: PathBuf,
     pub nrc_csv_path: PathBuf,
@@ -221,6 +313,7 @@ pub fn process_video_options(
     )
 }
 
+// Geriye dönük uyumlu sarmalayıcı: dedektör seçimiyle tam boru hattını çalıştırır
 pub fn process_video_with_detector(
     video_path: &Path,
     output_dir: &Path,
@@ -232,260 +325,383 @@ pub fn process_video_with_detector(
     detector: DetectorKind,
     force_nrc: bool,
 ) -> Result<PipelineOutput, Box<dyn std::error::Error>> {
-    println!(">>> 1. Video RAM'e yükleniyor: {:?}", video_path);
-    let t0 = Instant::now();
-    let (meta, mut frames) = load_frames_to_ram(video_path, max_frames)?;
-    println!(
-        "    RAM'e {} kare yüklendi ({}x{}, {:.2} FPS) [{:.2?}]",
-        frames.len(),
-        meta.width,
-        meta.height,
-        meta.fps,
-        t0.elapsed()
-    );
-    if frames.is_empty() {
-        return Err("Videodan hiç kare okunamadı".into());
-    }
-
-    let camera = build_camera(scene, meta.width, meta.height)?;
-    println!(
-        "    Pinhole Modeli: fx={:.1}px, fy={:.1}px, cx={:.1}, cy={:.1} (HFOV: {:.1}°)",
-        camera.fx, camera.fy, camera.cx, camera.cy, camera.hfov_deg
-    );
-    let ground_plane = match scene.ground {
-        Some(g) => Some(GroundPlane::new(g.camera_height_mm.value, g.pitch_deg.value)?),
-        None => None,
+    let opts = PipelineOptions {
+        render_video,
+        active_time_window_sec,
+        detector,
+        force_nrc,
+        ..PipelineOptions::default()
     };
-    match ground_plane {
-        Some(gp) => println!("    Zemin Düzlemi: h_cam={:.1}mm, pitch={:.1}°", gp.h_cam_mm, gp.pitch_deg),
-        None => println!("    Zemin Düzlemi: YOK (zemin ışını ve çift derinlik kapalı)"),
-    }
-    if scene.has_assumptions() {
-        println!("    UYARI: Sahnede ölçülmemiş (ASSUMED) değerler var; metrik sonuçlar doğrulanmış değildir.");
-    }
+    process_video_with_config(video_path, output_dir, max_frames, conf_threshold, scene, &opts)
+}
 
-    // CPE kestiricisi: model verilmişse yüklenir ve doğrulanır, verilmemişse taban çizgisi
-    let cpe = CpeEstimator::load(scene.cpe_model.as_deref())?;
-    println!("    CPE: {}", cpe.label());
+// Yapılandırılabilir ve modül bazlı zamanlamalı (JRTIP profiler) uçtan uca 3B hız boru hattı
+pub fn process_video_with_config(
+    video_path: &Path,
+    output_dir: &Path,
+    max_frames: Option<usize>,
+    conf_threshold: f32,
+    scene: &SceneConfig,
+    opts: &PipelineOptions,
+) -> Result<PipelineOutput, Box<dyn std::error::Error>> {
+    let render_video = opts.render_video;
+    let active_time_window_sec = opts.active_time_window_sec;
+    let detector = opts.detector;
+    let t_total_start = Instant::now();
 
-    // 2. Hedef dedektörü hazırlığı (YOLO26s veya düzenek ponpon LAB)
-    let yolo_model = match detector {
-        DetectorKind::Yolo => {
-            println!(">>> 2. YOLO26s ONNX modeli hazırlanıyor...");
-            Some(load_yolo_model(&resolve_path("yolo26s.onnx"))?)
-        }
-        DetectorKind::PomponLab => {
-            println!(">>> 2. Hedef dedektörü: POMPON-LAB (geri kalan tüm mimari orijinal CPE/Kalman/NRC/BEV)");
-            None
-        }
-    };
-
-    // 3. Tespit + CPE öznitelikleri (Rayon paralel). Öznitelikler kutu çizilmeden ÖNCE hesaplanır.
-    println!(">>> 3. Kareler üzerinde nesne tespiti ve CPE öznitelik çıkarımı (Rayon paralel)...");
-    let t_infer = Instant::now();
-    let dt = if meta.fps > 0.0 { 1.0 / meta.fps } else { 1.0 / 30.0 };
-
-    // Aşama 3.1: Tüm karelerde (veya aktif zaman penceresinde) aday hedef nesneleri çıkar
-    let frame_candidates: Vec<Vec<(f64, [u32; 4], u32)>> = frames
-        .par_iter()
-        .enumerate()
-        .map(|(idx, frame)| {
-            if let Some((t_min, t_max)) = active_time_window_sec {
-                let ts = idx as f64 * dt;
-                if ts < t_min || ts > t_max {
-                    return Vec::new();
-                }
-            }
-            match (&yolo_model, detector) {
-                (Some(model), DetectorKind::Yolo) => {
-                    infer_frame_all(model, frame, conf_threshold, &scene.target_classes).unwrap_or_default()
-                }
-                (_, DetectorKind::PomponLab) => detect_pompon_lab_rgb(frame),
-                _ => Vec::new(),
+    // İsteğe bağlı ham tespit + CPE öznitelik önbelleği (yalnızca video çizimi kapalı ve tam videoda)
+    let loaded_cache: Option<VideoDetectionCache> = if !render_video
+        && max_frames.is_none()
+        && active_time_window_sec.is_none()
+        && detector == DetectorKind::Yolo
+    {
+        opts.det_cache_path.as_ref().and_then(|p| {
+            let raw = fs::read_to_string(p).ok()?;
+            let cache: VideoDetectionCache = serde_json::from_str(&raw).ok()?;
+            if (cache.conf_threshold - conf_threshold).abs() < 1e-6
+                && cache.target_classes == scene.target_classes
+                && !cache.detections.is_empty()
+            {
+                Some(cache)
+            } else {
+                None
             }
         })
-        .collect();
+    } else {
+        None
+    };
 
-    // Aşama 3.2: Statik arka plan tespiti (örn. otopark veya yol kenarında duran durağan araçlar)
-    // Bir nesne video boyunca >= 25 kare boyunca neredeyse aynı konumda (|Δcx| < 25px, |Δcy| < 25px)
-    // ve boyutta bulunuyorsa, bu nesne statik arka plandır ve hareketli hedef araçtan ayrıştırılır.
-    struct StaticAnchor {
-        cx: f64,
-        cy: f64,
-        w: f64,
-        h: f64,
-        count: usize,
-    }
+    let (
+        meta,
+        mut frames,
+        decode_ms,
+        detect_ms,
+        static_filter_ms,
+        cpe_feat_ms,
+        detections,
+        camera,
+        ground_plane,
+        cpe,
+    ) = if let Some(cache) = loaded_cache {
+        let meta = crate::video::VideoMetadata {
+            width: cache.width,
+            height: cache.height,
+            fps: cache.fps,
+            total_frames: Some(cache.detections.len()),
+        };
+        let camera = build_camera(scene, meta.width, meta.height)?;
+        let ground_plane = match scene.ground {
+            Some(g) => Some(GroundPlane::new(g.camera_height_mm.value, g.pitch_deg.value)?),
+            None => None,
+        };
+        let cpe = CpeEstimator::load(scene.cpe_model.as_deref())?;
+        (
+            meta,
+            Vec::new(),
+            cache.decode_ms,
+            cache.detect_ms,
+            cache.static_filter_ms,
+            cache.cpe_feat_ms,
+            cache.detections,
+            camera,
+            ground_plane,
+            cpe,
+        )
+    } else {
+        println!(">>> 1. Video RAM'e yükleniyor: {:?}", video_path);
+        let t0 = Instant::now();
+        let (meta, mut frames) = load_frames_to_ram(video_path, max_frames)?;
+        let decode_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "    RAM'e {} kare yüklendi ({}x{}, {:.2} FPS) [{:.1} ms]",
+            frames.len(),
+            meta.width,
+            meta.height,
+            meta.fps,
+            decode_ms
+        );
+        if frames.is_empty() {
+            return Err("Videodan hiç kare okunamadı".into());
+        }
 
-    let mut anchors: Vec<StaticAnchor> = Vec::new();
-    for candidates in &frame_candidates {
-        for &(_conf, bbox, _cls) in candidates {
+        let camera = build_camera(scene, meta.width, meta.height)?;
+        println!(
+            "    Pinhole Modeli: fx={:.1}px, fy={:.1}px, cx={:.1}, cy={:.1} (HFOV: {:.1}°)",
+            camera.fx, camera.fy, camera.cx, camera.cy, camera.hfov_deg
+        );
+        let ground_plane = match scene.ground {
+            Some(g) => Some(GroundPlane::new(g.camera_height_mm.value, g.pitch_deg.value)?),
+            None => None,
+        };
+        match ground_plane {
+            Some(gp) => println!("    Zemin Düzlemi: h_cam={:.1}mm, pitch={:.1}°", gp.h_cam_mm, gp.pitch_deg),
+            None => println!("    Zemin Düzlemi: YOK (zemin ışını ve çift derinlik kapalı)"),
+        }
+        if scene.has_assumptions() {
+            println!("    UYARI: Sahnede ölçülmemiş (ASSUMED) değerler var; metrik sonuçlar doğrulanmış değildir.");
+        }
+
+        // CPE kestiricisi: model verilmişse yüklenir ve doğrulanır, verilmemişse taban çizgisi
+        let cpe = CpeEstimator::load(scene.cpe_model.as_deref())?;
+        println!("    CPE: {}", cpe.label());
+
+        // 2. Hedef dedektörü hazırlığı (YOLO26s veya düzenek ponpon LAB)
+        let yolo_model = match detector {
+            DetectorKind::Yolo => {
+                println!(">>> 2. YOLO26s ONNX modeli hazırlanıyor...");
+                Some(load_yolo_model(&resolve_path("yolo26s.onnx"))?)
+            }
+            DetectorKind::PomponLab => {
+                println!(">>> 2. Hedef dedektörü: POMPON-LAB (geri kalan tüm mimari orijinal CPE/Kalman/NRC/BEV)");
+                None
+            }
+        };
+
+        // 3. Tespit + CPE öznitelikleri (Rayon paralel). Öznitelikler kutu çizilmeden ÖNCE hesaplanır.
+        println!(">>> 3. Kareler üzerinde nesne tespiti ve CPE öznitelik çıkarımı (Rayon paralel)...");
+        let t_detect_start = Instant::now();
+        let dt_local = if meta.fps > 0.0 { 1.0 / meta.fps } else { 1.0 / 30.0 };
+
+        // Aşama 3.1: Tüm karelerde (veya aktif zaman penceresinde) aday hedef nesneleri çıkar
+        let frame_candidates: Vec<Vec<(f64, [u32; 4], u32)>> = frames
+            .par_iter()
+            .enumerate()
+            .map(|(idx, frame)| {
+                if let Some((t_min, t_max)) = active_time_window_sec {
+                    let ts = idx as f64 * dt_local;
+                    if ts < t_min || ts > t_max {
+                        return Vec::new();
+                    }
+                }
+                match (&yolo_model, detector) {
+                    (Some(model), DetectorKind::Yolo) => {
+                        infer_frame_all(model, frame, conf_threshold, &scene.target_classes).unwrap_or_default()
+                    }
+                    (_, DetectorKind::PomponLab) => detect_pompon_lab_rgb(frame),
+                    _ => Vec::new(),
+                }
+            })
+            .collect();
+        let detect_ms = t_detect_start.elapsed().as_secs_f64() * 1000.0;
+        let t_static_start = Instant::now();
+
+        // Aşama 3.2: Statik arka plan tespiti (örn. otopark veya yol kenarında duran durağan araçlar)
+        struct StaticAnchor {
+            cx: f64,
+            cy: f64,
+            w: f64,
+            h: f64,
+            count: usize,
+        }
+
+        let mut anchors: Vec<StaticAnchor> = Vec::new();
+        for candidates in &frame_candidates {
+            for &(_conf, bbox, _cls) in candidates {
+                let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
+                let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
+                let w = bbox[2] as f64;
+                let h = bbox[3] as f64;
+                let mut matched = false;
+                for a in &mut anchors {
+                    if (a.cx - cx).abs() < 25.0 && (a.cy - cy).abs() < 25.0 && (a.w - w).abs() < 30.0 && (a.h - h).abs() < 30.0 {
+                        let n = a.count as f64;
+                        a.cx = (a.cx * n + cx) / (n + 1.0);
+                        a.cy = (a.cy * n + cy) / (n + 1.0);
+                        a.w = (a.w * n + w) / (n + 1.0);
+                        a.h = (a.h * n + h) / (n + 1.0);
+                        a.count += 1;
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    anchors.push(StaticAnchor { cx, cy, w, h, count: 1 });
+                }
+            }
+        }
+
+        let active_frame_count = match active_time_window_sec {
+            Some((t_min, t_max)) => {
+                let f_min = (t_min / dt_local).floor().max(0.0) as usize;
+                let f_max = ((t_max / dt_local).ceil() as usize).min(frames.len());
+                f_max.saturating_sub(f_min)
+            }
+            None => frames.len(),
+        };
+        let min_static_frames = (active_frame_count * 45 / 100).max(55);
+        let static_anchors: Vec<StaticAnchor> = if scene.ball_diameter_mm.value >= 500.0 {
+            anchors.into_iter().filter(|a| a.count >= min_static_frames).collect()
+        } else {
+            Vec::new()
+        };
+        if !static_anchors.is_empty() {
+            println!("    Statik arka plan ayrıştırma: {} adet durağan nesne filtrelendi (park halindeki araçlar)", static_anchors.len());
+        }
+
+        let is_static_box = |bbox: &[u32; 4]| -> bool {
             let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
             let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
             let w = bbox[2] as f64;
             let h = bbox[3] as f64;
-            let mut matched = false;
-            for a in &mut anchors {
-                if (a.cx - cx).abs() < 25.0 && (a.cy - cy).abs() < 25.0 && (a.w - w).abs() < 30.0 && (a.h - h).abs() < 30.0 {
-                    let n = a.count as f64;
-                    a.cx = (a.cx * n + cx) / (n + 1.0);
-                    a.cy = (a.cy * n + cy) / (n + 1.0);
-                    a.w = (a.w * n + w) / (n + 1.0);
-                    a.h = (a.h * n + h) / (n + 1.0);
-                    a.count += 1;
-                    matched = true;
-                    break;
+            static_anchors.iter().any(|a| {
+                (a.cx - cx).abs() < 25.0 && (a.cy - cy).abs() < 25.0 && (a.w - w).abs() < 25.0 && (a.h - h).abs() < 25.0
+            })
+        };
+
+        // Aşama 3.3: Her kare için hareketli hedef nesneyi uzamsal süreklilikle seç ve izole sahte pozitifleri ele
+        let is_vehicle_scene = scene.ball_diameter_mm.value >= 500.0;
+        let mut chosen_per_frame: Vec<Option<(f64, [u32; 4], u32)>> = Vec::with_capacity(frames.len());
+        let mut last_valid_center: Option<(usize, f64, f64)> = None;
+
+        for (idx, candidates) in frame_candidates.iter().enumerate() {
+            let moving: Vec<(f64, [u32; 4], u32)> = if is_vehicle_scene && !static_anchors.is_empty() {
+                let non_static: Vec<_> = candidates.iter().copied().filter(|(_, bbox, _)| !is_static_box(bbox)).collect();
+                if !non_static.is_empty() {
+                    non_static
+                } else {
+                    candidates.clone()
                 }
-            }
-            if !matched {
-                anchors.push(StaticAnchor { cx, cy, w, h, count: 1 });
-            }
-        }
-    }
-
-    // Video boyunca gerçekten sabit (park halinde) duran kümeler statik arka plan kabul edilir.
-    // Uzaktan (vanishing point) kameraya doğru yaklaşan hareketli araçların erken karelerini
-    // yanlışlıkla "statik" saymamak için video süresinin en az %45'inde (>= 135 kare) aynı dar piksel
-    // konumunda kalma şartı aranır ve yalnızca karede birden fazla aday varken öncelik düşürmek için kullanılır.
-    let active_frame_count = match active_time_window_sec {
-        Some((t_min, t_max)) => {
-            let f_min = (t_min / dt).floor().max(0.0) as usize;
-            let f_max = ((t_max / dt).ceil() as usize).min(frames.len());
-            f_max.saturating_sub(f_min)
-        }
-        None => frames.len(),
-    };
-    let min_static_frames = (active_frame_count * 45 / 100).max(55);
-    let static_anchors: Vec<StaticAnchor> = if scene.ball_diameter_mm.value >= 500.0 {
-        anchors.into_iter().filter(|a| a.count >= min_static_frames).collect()
-    } else {
-        Vec::new()
-    };
-    if !static_anchors.is_empty() {
-        println!("    Statik arka plan ayrıştırma: {} adet durağan nesne filtrelendi (park halindeki araçlar)", static_anchors.len());
-    }
-
-    let is_static_box = |bbox: &[u32; 4]| -> bool {
-        let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
-        let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
-        let w = bbox[2] as f64;
-        let h = bbox[3] as f64;
-        static_anchors.iter().any(|a| {
-            (a.cx - cx).abs() < 25.0 && (a.cy - cy).abs() < 25.0 && (a.w - w).abs() < 25.0 && (a.h - h).abs() < 25.0
-        })
-    };
-
-    // Aşama 3.3: Her kare için hareketli hedef nesneyi uzamsal süreklilikle seç ve izole sahte pozitifleri (1-2 karelik sıçramaları) ele
-    let is_vehicle_scene = scene.ball_diameter_mm.value >= 500.0;
-    let mut chosen_per_frame: Vec<Option<(f64, [u32; 4], u32)>> = Vec::with_capacity(frames.len());
-    let mut last_valid_center: Option<(usize, f64, f64)> = None;
-
-    for (idx, candidates) in frame_candidates.iter().enumerate() {
-        let moving: Vec<(f64, [u32; 4], u32)> = if is_vehicle_scene && !static_anchors.is_empty() {
-            let non_static: Vec<_> = candidates.iter().copied().filter(|(_, bbox, _)| !is_static_box(bbox)).collect();
-            if !non_static.is_empty() {
-                non_static
             } else {
                 candidates.clone()
-            }
-        } else {
-            candidates.clone()
-        };
+            };
 
-        let chosen = if moving.is_empty() {
-            None
-        } else if let Some((last_idx, lcx, lcy)) = last_valid_center {
-            if idx - last_idx <= 5 {
-                // Önceki iz konumuna yakın ve yüksek güvenli adayı tercih et
-                moving
-                    .iter()
-                    .copied()
-                    .min_by(|a, b| {
-                        let acx = a.1[0] as f64 + a.1[2] as f64 / 2.0;
-                        let acy = a.1[1] as f64 + a.1[3] as f64 / 2.0;
-                        let bcx = b.1[0] as f64 + b.1[2] as f64 / 2.0;
-                        let bcy = b.1[1] as f64 + b.1[3] as f64 / 2.0;
-                        let da = (acx - lcx).hypot(acy - lcy) - a.0 * 80.0;
-                        let db = (bcx - lcx).hypot(bcy - lcy) - b.0 * 80.0;
-                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                    })
+            let chosen = if moving.is_empty() {
+                None
+            } else if let Some((last_idx, lcx, lcy)) = last_valid_center {
+                if idx - last_idx <= 5 {
+                    moving
+                        .iter()
+                        .copied()
+                        .min_by(|a, b| {
+                            let acx = a.1[0] as f64 + a.1[2] as f64 / 2.0;
+                            let acy = a.1[1] as f64 + a.1[3] as f64 / 2.0;
+                            let bcx = b.1[0] as f64 + b.1[2] as f64 / 2.0;
+                            let bcy = b.1[1] as f64 + b.1[3] as f64 / 2.0;
+                            let da = (acx - lcx).hypot(acy - lcy) - a.0 * 80.0;
+                            let db = (bcx - lcx).hypot(bcy - lcy) - b.0 * 80.0;
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                } else {
+                    moving.first().copied()
+                }
             } else {
                 moving.first().copied()
-            }
-        } else {
-            moving.first().copied()
-        };
-
-        if let Some((_, bbox, _)) = chosen {
-            let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
-            let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
-            last_valid_center = Some((idx, cx, cy));
-        }
-        chosen_per_frame.push(chosen);
-    }
-
-    // İzole 1 karelik uzamsal sıçramaları (komşu karelerden > 250 px uzakta olan hayalet tespitleri) temizle
-    let n_frames = chosen_per_frame.len();
-    for i in 0..n_frames {
-        if let Some((_, bbox, _)) = chosen_per_frame[i] {
-            let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
-            let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
-            let prev_near = (1..=3).filter_map(|k| i.checked_sub(k)).find_map(|p| chosen_per_frame[p]);
-            let next_near = (1..=3).map(|k| i + k).filter(|&n| n < n_frames).find_map(|n| chosen_per_frame[n]);
-
-            let is_outlier = match (prev_near, next_near) {
-                (Some((_, pb, _)), Some((_, nb, _))) => {
-                    let pcx = pb[0] as f64 + pb[2] as f64 / 2.0;
-                    let pcy = pb[1] as f64 + pb[3] as f64 / 2.0;
-                    let ncx = nb[0] as f64 + nb[2] as f64 / 2.0;
-                    let ncy = nb[1] as f64 + nb[3] as f64 / 2.0;
-                    let d_prev = (cx - pcx).hypot(cy - pcy);
-                    let d_next = (cx - ncx).hypot(cy - ncy);
-                    let d_bridge = (ncx - pcx).hypot(ncy - pcy);
-                    d_prev > 250.0 && d_next > 250.0 && d_bridge < d_prev
-                }
-                (None, None) => true, // 7 karelik pencerede tek başına duran 1 karelik tespit
-                _ => false,
             };
-            if is_outlier {
-                chosen_per_frame[i] = None;
+
+            if let Some((_, bbox, _)) = chosen {
+                let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
+                let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
+                last_valid_center = Some((idx, cx, cy));
+            }
+            chosen_per_frame.push(chosen);
+        }
+
+        // İzole 1 karelik uzamsal sıçramaları temizle
+        let n_frames = chosen_per_frame.len();
+        for i in 0..n_frames {
+            if let Some((_, bbox, _)) = chosen_per_frame[i] {
+                let cx = bbox[0] as f64 + bbox[2] as f64 / 2.0;
+                let cy = bbox[1] as f64 + bbox[3] as f64 / 2.0;
+                let prev_near = (1..=3).filter_map(|k| i.checked_sub(k)).find_map(|p| chosen_per_frame[p]);
+                let next_near = (1..=3).map(|k| i + k).filter(|&n| n < n_frames).find_map(|n| chosen_per_frame[n]);
+
+                let is_outlier = match (prev_near, next_near) {
+                    (Some((_, pb, _)), Some((_, nb, _))) => {
+                        let pcx = pb[0] as f64 + pb[2] as f64 / 2.0;
+                        let pcy = pb[1] as f64 + pb[3] as f64 / 2.0;
+                        let ncx = nb[0] as f64 + nb[2] as f64 / 2.0;
+                        let ncy = nb[1] as f64 + nb[3] as f64 / 2.0;
+                        let d_prev = (cx - pcx).hypot(cy - pcy);
+                        let d_next = (cx - ncx).hypot(cy - ncy);
+                        let d_bridge = (ncx - pcx).hypot(ncy - pcy);
+                        d_prev > 250.0 && d_next > 250.0 && d_bridge < d_prev
+                    }
+                    (None, None) => true,
+                    _ => false,
+                };
+                if is_outlier {
+                    chosen_per_frame[i] = None;
+                }
             }
         }
-    }
 
-    // Aşama 3.4: Seçilen hedefler için CPE özniteliklerini çıkar ve kutu çiz
-    let detections: Vec<FrameDetection> = frames
-        .par_iter_mut()
-        .enumerate()
-        .map(|(idx, frame)| {
-            let ts = idx as f64 * dt;
-            match chosen_per_frame[idx] {
-                Some((conf, bbox, class_id)) => {
-                    let features = extract_features(frame, bbox, conf.clamp(0.0, 1.0)).ok();
-                    if render_video {
-                        draw_bbox(frame, conf, bbox, coco_id_to_name(class_id));
+        let static_filter_ms = t_static_start.elapsed().as_secs_f64() * 1000.0;
+
+        // Aşama 3.4: Seçilen hedefler için CPE özniteliklerini çıkar ve kutu çiz
+        let t_cpe_feat_start = Instant::now();
+        let detections: Vec<FrameDetection> = frames
+            .par_iter_mut()
+            .enumerate()
+            .map(|(idx, frame)| {
+                let ts = idx as f64 * dt_local;
+                match chosen_per_frame[idx] {
+                    Some((conf, bbox, class_id)) => {
+                        let features = extract_features(frame, bbox, conf.clamp(0.0, 1.0)).ok();
+                        if render_video {
+                            draw_bbox(frame, conf, bbox, coco_id_to_name(class_id));
+                        }
+                        FrameDetection { frame_idx: idx, timestamp_sec: ts, detected: true, conf, bbox, features, class_id }
                     }
-                    FrameDetection { frame_idx: idx, timestamp_sec: ts, detected: true, conf, bbox, features, class_id }
+                    None => FrameDetection { frame_idx: idx, timestamp_sec: ts, detected: false, conf: 0.0, bbox: [0; 4], features: None, class_id: 0 },
                 }
-                None => FrameDetection { frame_idx: idx, timestamp_sec: ts, detected: false, conf: 0.0, bbox: [0; 4], features: None, class_id: 0 },
-            }
-        })
-        .collect();
+            })
+            .collect();
 
-    let infer_time = t_infer.elapsed();
+        let cpe_feat_ms = t_cpe_feat_start.elapsed().as_secs_f64() * 1000.0;
+        let detected_count = detections.iter().filter(|d| d.detected).count();
+        let feature_fail = detections.iter().filter(|d| d.detected && d.features.is_none()).count();
+        println!(
+            "    {} / {} karede nesne bulundu, {} karede öznitelik çıkarılamadı [detect={:.1}ms, cpe_feat={:.1}ms]",
+            detected_count,
+            detections.len(),
+            feature_fail,
+            detect_ms,
+            cpe_feat_ms
+        );
+
+        // Önbellek yolu verildiyse ham tespit + CPE özniteliklerini diske kaydet
+        if max_frames.is_none() && active_time_window_sec.is_none() && detector == DetectorKind::Yolo {
+            if let Some(ref cache_path) = opts.det_cache_path {
+                if let Some(parent) = cache_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let cache = VideoDetectionCache {
+                    width: meta.width,
+                    height: meta.height,
+                    fps: meta.fps,
+                    conf_threshold,
+                    target_classes: scene.target_classes.clone(),
+                    decode_ms,
+                    detect_ms,
+                    static_filter_ms,
+                    cpe_feat_ms,
+                    detections: detections.clone(),
+                };
+                if let Ok(json_str) = serde_json::to_string(&cache) {
+                    let _ = fs::write(cache_path, json_str);
+                }
+            }
+        }
+
+        (
+            meta,
+            frames,
+            decode_ms,
+            detect_ms,
+            static_filter_ms,
+            cpe_feat_ms,
+            detections,
+            camera,
+            ground_plane,
+            cpe,
+        )
+    };
     let detected_count = detections.iter().filter(|d| d.detected).count();
-    let feature_fail = detections.iter().filter(|d| d.detected && d.features.is_none()).count();
-    println!(
-        "    {} / {} karede nesne bulundu, {} karede öznitelik çıkarılamadı [{:.2?}, ort. {:.1} ms/kare]",
-        detected_count,
-        detections.len(),
-        feature_fail,
-        infer_time,
-        infer_time.as_secs_f64() * 1000.0 / detections.len() as f64
-    );
+    let dt = if meta.fps > 0.0 { 1.0 / meta.fps } else { 1.0 / 30.0 };
 
     // 4. CPE temas kestirimi + izleyici girdileri
     println!(">>> 4. CPE temas kestirimi, çift derinlik (χ²) ve adaptif Kalman hesaplanıyor...");
+    let t_cpe_infer_start = Instant::now();
     let mut tracker_frames = Vec::with_capacity(detections.len());
     let mut cpe_features_per_frame = Vec::with_capacity(detections.len());
     for d in &detections {
@@ -511,11 +727,42 @@ pub fn process_video_with_detector(
             clipped: d.detected && is_bbox_clipped(d.bbox, meta.width, meta.height),
         });
     }
+    let cpe_infer_ms = t_cpe_infer_start.elapsed().as_secs_f64() * 1000.0;
+
+    // Bakış açısına (yaw) duyarlı sabit yörünge etkin genişliği:
+    // Yalnızca araç genişliği Assumed (varsayılan/VLM) olduğunda (500..3000 mm), kırpılmamış
+    // karelerdeki medyan en/boy oranından sabit bir etkin genişlik hesaplanır (dW/dt = 0).
+    let active_diameter_mm = if scene.ball_diameter_mm.source == ValueSource::Assumed
+        && (500.0..3000.0).contains(&scene.ball_diameter_mm.value)
+    {
+        let mut ars: Vec<f64> = tracker_frames
+            .iter()
+            .filter(|f| f.detected && !f.clipped && f.bbox[2] >= 24 && f.bbox[3] >= 16)
+            .map(|f| f.bbox[2] as f64 / f.bbox[3] as f64)
+            .collect();
+        if !ars.is_empty() {
+            ars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let med_ar = ars[ars.len() / 2];
+            crate::tracker::dual_depth::effective_vehicle_width_mm(
+                scene.ball_diameter_mm.value,
+                med_ar * 100.0,
+                100.0,
+            )
+        } else {
+            scene.ball_diameter_mm.value
+        }
+    } else {
+        scene.ball_diameter_mm.value
+    };
 
     // kutsal_amac.md Madde 5: Zemin düzlemi ölçülmemişse (Assumed veya None) ve araç takibi ise
     // SGPE v1 (14->3) + SGPE v2 (7->2) ONNX modelleriyle videodan otomatik zemin/ufuk kalibrasyonu yap
+    let t_sgpe_start = Instant::now();
     let mut active_ground_plane = ground_plane;
-    let should_auto_sgpe = scene.ball_diameter_mm.value >= 500.0
+    let mut sgpe_used = false;
+    let mut sgpe_pitch_deg: Option<f64> = None;
+    let should_auto_sgpe = !opts.disable_sgpe
+        && active_diameter_mm >= 500.0
         && match scene.ground {
             None => true,
             Some(g) => g.pitch_deg.source == ValueSource::Assumed || g.camera_height_mm.source == ValueSource::Assumed,
@@ -526,7 +773,7 @@ pub fn process_video_with_detector(
             &tracker_frames,
             &cpe_features_per_frame,
             &camera,
-            scene.ball_diameter_mm.value,
+            active_diameter_mm,
             nominal_h,
         ) {
             println!(
@@ -538,37 +785,51 @@ pub fn process_video_with_detector(
                 cal.valid_points
             );
             active_ground_plane = Some(cal.ground_plane);
+            sgpe_used = true;
+            sgpe_pitch_deg = Some(cal.est_pitch_deg);
         }
     }
+    let sgpe_ms = t_sgpe_start.elapsed().as_secs_f64() * 1000.0;
 
-    let (records, summary) = compute_speed_profile_3d_with_options(
+    let tracker_opts = TrackerOptions {
+        use_nrc: !opts.disable_nrc,
+        nrc_model_path: opts.nrc_model_override.clone(),
+        force_nrc: opts.force_nrc,
+    };
+    let (records, summary) = compute_speed_profile_3d_with_config(
         &tracker_frames,
         dt,
         &camera,
-        scene.ball_diameter_mm.value,
+        active_diameter_mm,
         active_ground_plane.as_ref(),
-        force_nrc,
+        &tracker_opts,
     )?;
 
     // 5. CSV çıktıları
-    fs::create_dir_all(output_dir)?;
+    let t_csv_start = Instant::now();
     let csv_path = output_dir.join("speed_profile_3d.csv");
-    fs::write(&csv_path, speed_csv(&records))?;
-    println!(">>> 5. 3B Hız profili kaydedildi: {:?}", csv_path);
-
     let features_csv_path = output_dir.join("cpe_features.csv");
-    fs::write(&features_csv_path, features_csv(&detections, meta.width, meta.height))?;
-    println!("    CPE öznitelikleri (eğitim girdisi) kaydedildi: {:?}", features_csv_path);
-
     let nrc_csv_path = output_dir.join("nrc_features.csv");
-    let ref_speed_kmh = scene.reference_speed_kmh.map(|s| s.value);
-    fs::write(&nrc_csv_path, nrc_features_csv(&records, meta.width, meta.height, ref_speed_kmh))?;
-    println!("    14 NRC özniteliği (kutsal_amac.md) kaydedildi: {:?}", nrc_csv_path);
+    if opts.write_csvs {
+        fs::create_dir_all(output_dir)?;
+        fs::write(&csv_path, speed_csv(&records))?;
+        println!(">>> 5. 3B Hız profili kaydedildi: {:?}", csv_path);
+
+        fs::write(&features_csv_path, features_csv(&detections, meta.width, meta.height))?;
+        println!("    CPE öznitelikleri (eğitim girdisi) kaydedildi: {:?}", features_csv_path);
+
+        let ref_speed_kmh = scene.reference_speed_kmh.map(|s| s.value);
+        fs::write(&nrc_csv_path, nrc_features_csv(&records, meta.width, meta.height, ref_speed_kmh))?;
+        println!("    14 NRC özniteliği (kutsal_amac.md) kaydedildi: {:?}", nrc_csv_path);
+    }
+    let csv_write_ms = t_csv_start.elapsed().as_secs_f64() * 1000.0;
 
     // 6. Yan yana video ve Homografi Kuş Bakışı (Toplu taramada render_video=false ise atlanır)
+    let t_render_start = Instant::now();
     let video_out_path = output_dir.join("speed_bev_side_by_side.mp4");
     let homography_bev_path = output_dir.join("speed_bev_homography_only.mp4");
     if render_video {
+        fs::create_dir_all(output_dir)?;
         // Önce temiz karelerle bağımsız Homografi Kuş Bakışı (IPM BEV) videosunu üret
         let _ = crate::video::annotator::render_homography_bev_video(
             &frames,
@@ -591,8 +852,64 @@ pub fn process_video_with_detector(
             active_ground_plane.as_ref(),
         )?;
     }
+    let render_bev_ms = t_render_start.elapsed().as_secs_f64() * 1000.0;
 
-    Ok(PipelineOutput { summary, csv_path, features_csv_path, nrc_csv_path, video_path: video_out_path, records, width: meta.width, height: meta.height })
+    let total_compute_ms = detect_ms
+        + static_filter_ms
+        + cpe_feat_ms
+        + cpe_infer_ms
+        + sgpe_ms
+        + summary.dual_depth_kalman_ms
+        + summary.nrc_infer_ms;
+    let total_end_to_end_ms = t_total_start.elapsed().as_secs_f64() * 1000.0;
+    let total_frames = detections.len();
+    let compute_fps = if total_compute_ms > 0.0 {
+        total_frames as f64 / (total_compute_ms / 1000.0)
+    } else {
+        0.0
+    };
+    let end_to_end_fps = if total_end_to_end_ms > 0.0 {
+        total_frames as f64 / (total_end_to_end_ms / 1000.0)
+    } else {
+        0.0
+    };
+    let timings = PipelineTimings {
+        total_frames,
+        detected_frames: detected_count,
+        width: meta.width,
+        height: meta.height,
+        video_fps: meta.fps,
+        rayon_threads: rayon::current_num_threads(),
+        decode_ms,
+        detect_ms,
+        static_filter_ms,
+        cpe_feat_ms,
+        cpe_infer_ms,
+        sgpe_ms,
+        dual_depth_kalman_ms: summary.dual_depth_kalman_ms,
+        nrc_infer_ms: summary.nrc_infer_ms,
+        csv_write_ms,
+        render_bev_ms,
+        total_compute_ms,
+        total_end_to_end_ms,
+        compute_fps,
+        end_to_end_fps,
+        peak_rss_mb: read_peak_rss_mb(),
+    };
+
+    Ok(PipelineOutput {
+        summary,
+        timings,
+        sgpe_used,
+        sgpe_pitch_deg,
+        csv_path,
+        features_csv_path,
+        nrc_csv_path,
+        video_path: video_out_path,
+        records,
+        width: meta.width,
+        height: meta.height,
+    })
 }
 
 // Öznitelik çıkarılamayan karede taban çizgisi için boş öznitelik kaydı

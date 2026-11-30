@@ -9,10 +9,11 @@
 use super::features::{CpeFeatures, FEATURE_NAMES, FEATURE_VERSION};
 use crate::helper::ask_qwen::resolve_path;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tract_onnx::prelude::*;
 
 // Varsayılan Z²-duyarlı eğitilmiş CPE ONNX model dosya adı
@@ -127,9 +128,11 @@ impl CpeEstimator {
         let Some(path) = model_path else {
             return Ok(CpeEstimator::Baseline);
         };
-        static CACHED_CPE: OnceLock<(PathBuf, Arc<TypedRunnableModel>, CpeMeta)> = OnceLock::new();
-        if let Some((cached_path, cached_model, cached_meta)) = CACHED_CPE.get() {
-            if cached_path == path {
+        static CACHED_CPES: OnceLock<Mutex<HashMap<PathBuf, (Arc<TypedRunnableModel>, CpeMeta)>>> =
+            OnceLock::new();
+        let cache = CACHED_CPES.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock() {
+            if let Some((cached_model, cached_meta)) = guard.get(path) {
                 return Ok(CpeEstimator::Learned {
                     model: cached_model.clone(),
                     meta: cached_meta.clone(),
@@ -146,7 +149,9 @@ impl CpeEstimator {
             .with_input_fact(0, InferenceFact::dt_shape(f32::datum_type(), tvec!(1, FEATURE_NAMES.len())))?
             .into_optimized()?
             .into_runnable()?;
-        let _ = CACHED_CPE.set((path.to_path_buf(), model.clone(), meta.clone()));
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(path.to_path_buf(), (model.clone(), meta.clone()));
+        }
         Ok(CpeEstimator::Learned { model, meta })
     }
 

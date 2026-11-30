@@ -1,0 +1,45 @@
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{hyperref}
+
+\begin{document}
+\thispagestyle{empty}
+\sloppy
+
+\noindent \textbf{Editorial Office}\\
+\textit{Journal of Real-Time Image Processing} (Springer Nature)
+
+\vspace{0.45cm}
+\noindent \textbf{Subject:} Submission of Original Research Manuscript --- ``Real-Time Zero-Prior Monocular 3D Speed Estimation via One-Shot Local VLM Bootstrapping, Contact-Point Geometry, and Scale-Invariant Neural Residual Calibration''
+
+\vspace{0.4cm}
+\noindent Dear Editor-in-Chief and Associate Editors,
+
+\vspace{0.25cm}
+We are pleased to submit our original research manuscript entitled \textit{``Real-Time Zero-Prior Monocular 3D Speed Estimation via One-Shot Local VLM Bootstrapping, Contact-Point Geometry, and Scale-Invariant Neural Residual Calibration''} for consideration for publication in the \textit{Journal of Real-Time Image Processing} (subscription/hybrid publishing model).
+
+\vspace{0.25cm}
+\noindent \textbf{Fit with JRTIP and Positioning Relative to Recent Work:}
+Monocular vision-based speed estimation is an active real-time imaging topic in JRTIP, exemplified recently by Macko, Gajdo\v{s}ech, and Kocur (JRTIP 2025), who demonstrated efficient quantized YOLOv6 + vanishing-point speed estimation on dense multi-lane highway traffic. Our manuscript addresses an orthogonal and complementary real-time deployment problem: unconstrained single-pass roadside, forensic CCTV, and laboratory scenes where multi-lane traffic statistics and manual camera calibration are unavailable. Specifically, we contribute:
+\begin{enumerate}\setlength{\itemsep}{2pt}
+    \item A \textbf{two-phase real-time architecture} that decouples one-shot ($t=0$) local Vision-Language Model (\texttt{qwen3.8:27b}) scene prior bootstrapping and horizon self-calibration (\textsc{SGPE}) from a zero-C++-dependency pure-Rust per-frame engine whose entire downstream 3D speed pipeline executes in \textbf{0.27\,ms/frame ($\approx$3,711\,FPS)} on CPU ($17.07\,\text{FPS}$ 1080p compute throughput, $5.16\times$ thread scaling, $70.0\times$ Kalman speedup vs.\ Python/NumPy).
+    \item \textbf{Formal and empirical monocular scale-ambiguity decomposition} across four strictly out-of-fold, leak-free prior tiers on the full 400-video/13-vehicle \textsc{VS13} benchmark (zero ground-truth pass timestamps, zero label-dependent curation, zero in-sample evaluation), attaining $8.25\%$ OOF MAPE completely zero-prior (vs.\ $15.0\%/11.7\%$ in Su et al., 2026), $1.13\,\text{km/h}$ OOF MAE ($1.83\%$ MAPE) with calibrated camera HFOV alone, $0.90\,\text{km/h}$ OOF oracle upper bound, and $1.78\,\text{km/h}$ MAE ($1.35\,\text{km/h}$ median, $2.76\%$ MAPE) under 13-vehicle Leave-One-Vehicle-Out transfer (vs.\ $2.76$--$5.79\,\text{km/h}$ in Cvijeti\'c et al., 2023).
+    \item \textbf{Track-constant yaw-invariant apparent width geometry and scale-invariant multiplicative log-speed calibration} (\textsc{UniversalPhysicsNRC}, $273.4\,\text{KB}$; plus a compact $45.3\,\text{KB}$ \textsc{Micro-ResMLP}) operating seamlessly across four orders of magnitude ($5\,\text{mm/s}$ on a CAD-calibrated ESP32 linear-rail rig to $105\,\text{km/h}$ road traffic, $0.57\%$ MAPE on unseen natural-wood background) while avoiding the $3.5\times$--$3.6\times$ micro-scale breakdown of additive residual networks.
+    \item A \textbf{geometry-aware selective uncertainty rejection gate} producing strictly out-of-fold Risk-Coverage curves and a transparent \textsc{ForeSpeed} multi-camera CCTV honesty audit ($N=110$ deduplicated streams, $1.31\,\text{km/h}$ Physical-Pass CV, $3.17\,\text{km/h}$ Leave-One-Camera-Out, uncovering a real-world Swann DVR \texttt{90000\,FPS} timebase hazard and exposing the $0.46\,\text{km/h}$ constant-speed shortcut trap).
+\end{enumerate}
+
+\vspace{0.25cm}
+\noindent \textbf{Declarations:}
+This manuscript is original, has not been published previously, and is not under consideration elsewhere. All authors have approved the manuscript and its submission. The complete pure-Rust inference engine, Python training/metrology suite, 3D CAD rig models, and ESP32 firmware are openly available at \url{https://github.com/kadiryildiz283/Goruntu-Isleme-Hiz-Tespiti}.
+
+\vspace{0.4cm}
+\noindent Sincerely,\\[0.35cm]
+\textbf{Kadir Y{\i}ld{\i}z} (Corresponding Author, \texttt{dev@kadiryildiz.com.tr})\\
+Department of Computer Engineering, Graduate School of Natural and Applied Sciences\\
+Burdur Mehmet Akif Ersoy University, Burdur, T{\"u}rkiye\\[0.25cm]
+\textbf{Ersan Okatan}\\
+Department of Computer Engineering, Burdur Mehmet Akif Ersoy University, Burdur, T{\"u}rkiye
+
+\end{document}

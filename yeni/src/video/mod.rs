@@ -44,21 +44,42 @@ pub fn get_metadata(path: &Path) -> Result<VideoMetadata, Box<dyn std::error::Er
     let width = stream["width"].as_u64().ok_or("Genişlik okunamadı")? as u32;
     let height = stream["height"].as_u64().ok_or("Yükseklik okunamadı")? as u32;
 
-    let fps = if let Some(r_fps) = stream["r_frame_rate"].as_str() {
-        if let Some((num, den)) = r_fps.split_once('/') {
-            let n: f64 = num.parse().unwrap_or(30.0);
-            let d: f64 = den.parse().unwrap_or(1.0);
-            if d > 0.0 { n / d } else { 30.0 }
+    // Kesirli FPS metnini ("13660000/909923" gibi) fiziksel sınırlar (1..=240 FPS) içinde çözümler
+    fn parse_valid_fps(raw: Option<&str>) -> Option<f64> {
+        let s = raw?;
+        let val = if let Some((num, den)) = s.split_once('/') {
+            let n: f64 = num.parse().ok()?;
+            let d: f64 = den.parse().ok()?;
+            if d > 0.0 { n / d } else { return None }
         } else {
-            30.0
+            s.parse().ok()?
+        };
+        if val.is_finite() && (1.0..=240.0).contains(&val) {
+            Some(val)
+        } else {
+            None
         }
-    } else {
-        30.0
-    };
+    }
 
     let total_frames = stream["nb_frames"]
         .as_str()
         .and_then(|s| s.parse::<usize>().ok());
+    let duration_fps = total_frames.and_then(|nf| {
+        let dur: f64 = stream["duration"].as_str()?.parse().ok()?;
+        let cand = nf as f64 / dur;
+        if dur > 0.0 && cand.is_finite() && (1.0..=240.0).contains(&cand) {
+            Some(cand)
+        } else {
+            None
+        }
+    });
+
+    // DVR MP4 başlıklarındaki sahte MPEG timebase (ör. r_frame_rate=90000/1) tuzağından
+    // korunmak için önce avg_frame_rate, sonra geçerli r_frame_rate, sonra nb_frames/duration kullanılır
+    let fps = parse_valid_fps(stream["avg_frame_rate"].as_str())
+        .or_else(|| parse_valid_fps(stream["r_frame_rate"].as_str()))
+        .or(duration_fps)
+        .unwrap_or(30.0);
 
     Ok(VideoMetadata {
         width,

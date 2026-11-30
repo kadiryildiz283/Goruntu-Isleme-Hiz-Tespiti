@@ -11,6 +11,23 @@ use std::error::Error;
 // χ² eşiği (1 serbestlik derecesi, ~%99.7 güven = 3σ)
 pub const DEFAULT_CHI2_THRESHOLD: f64 = 9.0;
 
+// Standart ön/arka araç en-boy oranı (W/H ≈ 2.06m / 1.42m ≈ 1.45) ve maksimum yan/ön oranı (L/W ≈ 2.35)
+const VEHICLE_FRONTAL_ASPECT_RATIO: f64 = 1.45;
+const VEHICLE_MAX_YAW_WIDTH_SCALE: f64 = 2.35;
+
+// Yatay/dikey kutu oranından (bw/bh) aracın bakış açısına (yaw) göre görünür genişliğini hesaplar.
+// Ön/arka görünümde (bw/bh <= 1.45) doğrudan D kullanılır; yan/çapraz açıda araç yüksekliği sabit
+// kalıp yatay kutu araç boyuna uzadığından D, en fazla 2.35 katına kadar ölçeklenir.
+// Küresel/küçük nesnelerde (D < 500 mm) veya açık uzunluk önselinde (D >= 3000 mm) değiştirilmez.
+pub fn effective_vehicle_width_mm(real_diameter_mm: f64, w_eff_px: f64, h_px: f64) -> f64 {
+    if !(500.0..3000.0).contains(&real_diameter_mm) || h_px <= 1.0 || w_eff_px <= 1.0 {
+        return real_diameter_mm;
+    }
+    let ar = w_eff_px / h_px;
+    let yaw_scale = (ar / VEHICLE_FRONTAL_ASPECT_RATIO).clamp(1.0, VEHICLE_MAX_YAW_WIDTH_SCALE);
+    real_diameter_mm * yaw_scale
+}
+
 // Çift derinlik çapraz doğrulama sonucu (tüm derinlikler top MERKEZİNE aittir)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DualDepthResult {
@@ -252,5 +269,22 @@ mod tests {
             .verify(&cam(), Some(&gp), [465, 465, 70, 70], &c, 66.5, false)
             .unwrap();
         assert!(!big_mismatch.is_on_ground, "büyük %35 sapma reddedilmeli: chi2={:?}", big_mismatch.chi2);
+    }
+
+    // Yaw açısına duyarlı görünür genişlik: küçük toplara ve uzunluk oracle'ına dokunmaz, yan araçta ölçekler
+    #[test]
+    fn test_effective_vehicle_width_yaw_scaling() {
+        // Küçük top (D < 500 mm) asla değişmemeli
+        assert!((effective_vehicle_width_mm(80.0, 260.0, 100.0) - 80.0).abs() < 1e-9);
+        // Ön/arka araç (ar = 1.30 <= 1.45) sabit kalmalı
+        assert!((effective_vehicle_width_mm(2060.0, 130.0, 100.0) - 2060.0).abs() < 1e-9);
+        // Yan geçen araç (ar = 2.61) orantılı olarak artmalı (2.61 / 1.45 = 1.80)
+        let side = effective_vehicle_width_mm(2060.0, 261.0, 100.0);
+        assert!((side - 2060.0 * 1.80).abs() < 1e-6);
+        // Çok geniş oranlarda 2.35 tavanında sınırlanmalı
+        let capped = effective_vehicle_width_mm(2060.0, 500.0, 100.0);
+        assert!((capped - 2060.0 * VEHICLE_MAX_YAW_WIDTH_SCALE).abs() < 1e-6);
+        // Açık uzunluk oracle'ı (D >= 3000 mm) iki kez ölçeklenmemeli
+        assert!((effective_vehicle_width_mm(5890.0, 260.0, 100.0) - 5890.0).abs() < 1e-9);
     }
 }
