@@ -67,6 +67,14 @@ runs/
 wandb/
 mlruns/
 models/
+!yeni/models/
+yeni/models/*
+!yeni/models/MANIFEST.md
+!yeni/models/active/
+yeni/models/active/*
+!yeni/models/active/cpe/
+yeni/models/active/cpe/*
+!yeni/models/active/cpe/cpe_v2.meta.json
 
 # ===== Medya ve ham veri =====
 *.mp4
@@ -95,6 +103,7 @@ models/
 !docs/**/*.jpeg
 !docs/**/*.svg
 !paper/jrtip/main.pdf
+!paper/jrtip/main_tr.pdf
 !paper/jrtip/cover_letter.pdf
 !paper/jrtip/figures/*.pdf
 
@@ -167,6 +176,12 @@ firmware/platformio.local.ini
 .aider*
 
 datasets/
+!datasets/
+datasets/*
+!datasets/README.md
+!datasets/processed/
+datasets/processed/*
+!datasets/processed/SCHEMA.md
 
 # ===== Rust =====
 target/

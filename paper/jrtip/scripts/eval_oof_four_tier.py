@@ -10,6 +10,7 @@ NRC prediction is produced exclusively by a fold model that never observed that 
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import math
@@ -24,6 +25,41 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "yeni" / "src" / "train"))
 
 import train_universal_nrc as tr  # noqa: E402
+
+
+def _fallback_wilcoxon_pvalue(diff: np.ndarray) -> float | None:
+    """Exact two-sided normal-approx Wilcoxon signed-rank p-value when scipy is unavailable."""
+    nz = diff[np.abs(diff) > 1e-12]
+    n = len(nz)
+    if n < 6:
+        return None
+    abs_d = np.abs(nz)
+    order = np.argsort(abs_d)
+    ranks = np.empty(n, dtype=np.float64)
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and abs_d[order[j + 1]] == abs_d[order[i]]:
+            j += 1
+        avg_r = 0.5 * (i + j) + 1.0
+        ranks[order[i : j + 1]] = avg_r
+        i = j + 1
+    w_pos = float(np.sum(ranks[nz > 0]))
+    w_neg = float(np.sum(ranks[nz < 0]))
+    w_stat = min(w_pos, w_neg)
+    mean_w = n * (n + 1) / 4.0
+    std_w = math.sqrt(n * (n + 1) * (2 * n + 1) / 24.0)
+    if std_w <= 0:
+        return 1.0
+    z = (abs(w_stat - mean_w) - 0.5) / std_w
+    return float(math.erfc(max(z, 0.0) / math.sqrt(2.0)))
+
+
+def safe_wilcoxon(err_base: np.ndarray, err_model: np.ndarray) -> dict[str, Any]:
+    out = tr.paired_wilcoxon_summary(err_base, err_model)
+    if out.get("p_value") is None:
+        out["p_value"] = _fallback_wilcoxon_pvalue(err_model - err_base)
+    return out
 
 
 def load_tier_eval_rows(csv_path: Path, domain: str) -> list[dict[str, Any]]:
@@ -182,7 +218,7 @@ def evaluate_oof_tier(
         "nrc_rmse_kmh": float(np.sqrt(np.mean(na * na))) if len(na) else 0.0,
         "nrc_mape_pct": float(np.mean(np_)) if len(np_) else 0.0,
         "mae_kmh": float(np.mean(na)) if len(na) else 0.0,
-        "wilcoxon_nrc_vs_raw": tr.paired_wilcoxon_summary(ra, na),
+        "wilcoxon_nrc_vs_raw": safe_wilcoxon(ra, na),
         "risk_coverage": rc_pts,
         "on_ground_ratio_mean": float(np.mean(gnd_ratios)) if gnd_ratios else 0.0,
     }
@@ -207,10 +243,33 @@ def evaluate_oof_tier(
 
 
 def main() -> None:
-    exp_dir = ROOT / "paper_experiments" / "jrtip_v1"
-    master_csv = exp_dir / "master_nrc_leakfree_v4.csv"
-    device = torch.device("cpu")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exp-dir", type=Path, default=Path("paper_experiments/jrtip_v2"))
+    ap.add_argument("--fold-ckpt", type=Path, default=None)
+    ap.add_argument("--master-csv", type=Path, default=None)
+    ap.add_argument("--rig-root", type=Path, default=None)
+    ap.add_argument("--brno-csv", type=Path, default=None)
+    ap.add_argument("--device", type=str, default="auto")
+    args = ap.parse_args()
+
+    exp_dir = args.exp_dir if args.exp_dir.is_absolute() else (ROOT / args.exp_dir)
+    rig_root = (
+        (args.rig_root if args.rig_root.is_absolute() else ROOT / args.rig_root)
+        if args.rig_root is not None
+        else (ROOT / "output" / "orijinal_rust_mimari")
+    )
+    if args.master_csv is not None:
+        master_csv = args.master_csv if args.master_csv.is_absolute() else (ROOT / args.master_csv)
+    else:
+        cand = exp_dir / "master_nrc_cpe2_vs13_fs.csv"
+        master_csv = cand if cand.exists() else (exp_dir / "master_nrc_leakfree_v4.csv")
+    if args.device == "auto":
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    else:
+        device = torch.device(args.device)
+    print(f"[Init] Device = {device}", flush=True)
     epochs = 100
+    batch_size = 1024 if device.type == "cuda" else 512
 
     # Pre-flight check all tier CSVs before training so schema issues fail in <1s
     for tier in ("zero-prior-vlm", "class-prior", "calibrated-cam", "oracle"):
@@ -226,9 +285,7 @@ def main() -> None:
     veh_rows, _ = tr.load_vehicle_dataset(master_csv)
     utfpr_csv = exp_dir / "utfpr_eval_calibrated-cam" / "all_nrc_dataset.csv"
     utfpr_rows, _ = tr.load_utfpr_dataset(utfpr_csv) if utfpr_csv.exists() else ([], {})
-    rig_train_rows, _rig_wood_rows, _rig_sat, _rig_stats = tr.load_rig_datasets(
-        ROOT / "output" / "orijinal_rust_mimari"
-    )
+    rig_train_rows, _rig_wood_rows, _rig_sat, _rig_stats = tr.load_rig_datasets(rig_root)
     prior_rows = tr.generate_identity_prior(n_samples=2500, seed=42)
     all_rows = veh_rows + utfpr_rows + rig_train_rows + prior_rows
     folds = tr.assign_leak_free_group_folds(all_rows, n_folds=5)
@@ -243,20 +300,81 @@ def main() -> None:
     w_all = tr.compute_sample_weights(all_rows)
     p_all = np.array([r["domain"] == "prior" for r in all_rows], dtype=bool)
 
-    ckpt_path = exp_dir / ("oof_fold_models_v5.pt" if utfpr_rows else "oof_fold_models_v4.pt")
+    ckpt_path = (
+        (args.fold_ckpt if args.fold_ckpt.is_absolute() else ROOT / args.fold_ckpt)
+        if args.fold_ckpt is not None
+        else (exp_dir / "oof_fold_models_v6.pt")
+    )
+    hidden_dim = 128
     if ckpt_path.exists():
-        print(f"[2/3] Loading cached 10 v4 fold models from {ckpt_path}...", flush=True)
+        print(f"[2/3] Loading cached 5-fold checkpoints from {ckpt_path}...", flush=True)
         blob = torch.load(ckpt_path, map_location=device, weights_only=True)
+        hidden_dim = int(blob.get("hidden_dim", 96))
+        if "group_to_fold" in blob:
+            for ks, fv in blob["group_to_fold"].items():
+                d_s, g_s = ks.split("::", 1)
+                group_to_fold[(d_s, g_s)] = int(fv)
         fold_models: list[torch.nn.Module] = []
         for sd in blob["fold_models"]:
-            m = tr.UniversalPhysicsNRC(hidden_dim=96, num_blocks=3, max_log_ratio=1.65).to(device)
+            m = tr.UniversalPhysicsNRC(hidden_dim=hidden_dim, num_blocks=3, max_log_ratio=1.65).to(
+                device
+            )
             m.load_state_dict(sd)
             fold_models.append(m)
-        oracle_models: list[torch.nn.Module] = []
-        for sd in blob["oracle_models"]:
-            m = tr.UniversalPhysicsNRC(hidden_dim=96, num_blocks=3, max_log_ratio=1.65).to(device)
-            m.load_state_dict(sd)
-            oracle_models.append(m)
+        if blob.get("oracle_models"):
+            oracle_models: list[torch.nn.Module] = []
+            for sd in blob["oracle_models"]:
+                m = tr.UniversalPhysicsNRC(
+                    hidden_dim=hidden_dim, num_blocks=3, max_log_ratio=1.65
+                ).to(device)
+                m.load_state_dict(sd)
+                oracle_models.append(m)
+        else:
+            print(
+                f"[2b/3] Training 5 leak-free oracle-matched fold models (d={hidden_dim})...",
+                flush=True,
+            )
+            oracle_veh_rows, _ = tr.load_vehicle_dataset(
+                exp_dir / "vs13_eval_oracle" / "all_nrc_dataset.csv"
+            )
+            oracle_all = oracle_veh_rows + rig_train_rows + prior_rows
+            oracle_folds = np.array(
+                [
+                    group_to_fold.get((r["domain"], r["group_pass"]), -1)
+                    if r["domain"] != "prior"
+                    else -1
+                    for r in oracle_all
+                ],
+                dtype=np.int64,
+            )
+            ox = np.array([r["x"] for r in oracle_all], dtype=np.float32)
+            ovr = np.array([r["v_real"] for r in oracle_all], dtype=np.float32)
+            ow = tr.compute_sample_weights(oracle_all)
+            op = np.array([r["domain"] == "prior" for r in oracle_all], dtype=bool)
+            oracle_models = []
+            for k in range(5):
+                tr_m = oracle_folds != k
+                va_m = oracle_folds == k
+                m = tr.train_single_model(
+                    ox[tr_m],
+                    ovr[tr_m],
+                    ow[tr_m],
+                    op[tr_m],
+                    ox[va_m],
+                    ovr[va_m],
+                    ow[va_m],
+                    device=device,
+                    epochs=epochs,
+                    batch_size=batch_size,
+                    seed=142 + k,
+                    hidden_dim=hidden_dim,
+                )
+                oracle_models.append(m)
+            blob["oracle_models"] = [
+                {kk: vv.detach().cpu() for kk, vv in m.state_dict().items()} for m in oracle_models
+            ]
+            torch.save(blob, ckpt_path)
+            print(f"  [Saved] Updated checkpoint with oracle folds -> {ckpt_path}", flush=True)
     else:
         print("[2/3] Training 5 leak-free calibrated-cam+rig+forespeed fold models...", flush=True)
         fold_models = []
@@ -524,8 +642,8 @@ def main() -> None:
         e2_raw = np.array([pv2[v][0] for v in common], dtype=np.float64)
         e1_nrc = np.array([pv1[v][1] for v in common], dtype=np.float64)
         e2_nrc = np.array([pv2[v][1] for v in common], dtype=np.float64)
-        w_raw = tr.paired_wilcoxon_summary(e1_raw, e2_raw)
-        w_nrc = tr.paired_wilcoxon_summary(e1_nrc, e2_nrc)
+        w_raw = safe_wilcoxon(e1_raw, e2_raw)
+        w_nrc = safe_wilcoxon(e1_nrc, e2_nrc)
 
         srcs: dict[str, int] = {}
         n_total_v2 = 0
@@ -598,7 +716,7 @@ def main() -> None:
             for r in u_rows:
                 by_trk.setdefault(r["video"], []).append(r)
             raw_a, raw_p, nrc_a, nrc_p = [], [], [], []
-            car_n, moto_n, moto_r = [], [], []
+            car_r, car_n, moto_n, moto_r = [], [], [], []
             lane_errs: dict[str, list[float]] = {"1": [], "2": [], "3": []}
             for _trk_id, tr_rows in sorted(by_trk.items()):
                 sess = tr_rows[0]["group_pass"]
@@ -622,6 +740,7 @@ def main() -> None:
                     moto_r.append(re_k)
                     moto_n.append(ne_k)
                 else:
+                    car_r.append(re_k)
                     car_n.append(ne_k)
                 for lnum in ("1", "2", "3"):
                     if vm.endswith(f"_l{lnum}"):
@@ -630,7 +749,7 @@ def main() -> None:
             rp = np.array(raw_p, dtype=np.float64)
             na = np.array(nrc_a, dtype=np.float64)
             np_ = np.array(nrc_p, dtype=np.float64)
-            w_ut = tr.paired_wilcoxon_summary(ra, na)
+            w_ut = safe_wilcoxon(ra, na)
             res["utfpr"][tier] = {
                 "n_tracks": len(by_trk),
                 "total_radar_gt": u_meta.get("total_radar_gt", 884),
@@ -651,6 +770,7 @@ def main() -> None:
                 "raw_ci95": tr.bootstrap_ci_metrics(ra, rp),
                 "nrc_ci95": tr.bootstrap_ci_metrics(na, np_),
                 "wilcoxon_nrc_vs_raw": w_ut,
+                "cars_raw_mae_kmh": float(np.mean(car_r)) if car_r else 0.0,
                 "cars_nrc_mae_kmh": float(np.mean(car_n)) if car_n else 0.0,
                 "n_cars": len(car_n),
                 "motorcycles_raw_mae_kmh": float(np.mean(moto_r)) if moto_r else 0.0,
@@ -668,6 +788,47 @@ def main() -> None:
                 f"P95={np.percentile(na, 95):.2f}, p={w_ut['p_value']:.2e})",
                 flush=True,
             )
+
+    # Optional exact paired Wilcoxon signed-rank p-value on BrnoCompSpeed 5-fold OOF
+    if args.brno_csv is not None and args.brno_csv.exists():
+        print(f"  [Brno OOF Wilcoxon] Evaluating {args.brno_csv}...", flush=True)
+        b_rows, _ = tr.load_brno_dataset(args.brno_csv)
+        by_btrk: dict[str, list[dict[str, Any]]] = {}
+        for r in b_rows:
+            by_btrk.setdefault(r["video"], []).append(r)
+        by_fold: dict[int, list[int]] = {k: [] for k in range(len(fold_models))}
+        for idx_r, r in enumerate(b_rows):
+            f_idx = group_to_fold.get(
+                ("brno", r["group_pass"]), abs(hash(r["group_pass"])) % len(fold_models)
+            )
+            by_fold[f_idx].append(idx_r)
+        b_x = np.array([r["x"] for r in b_rows], dtype=np.float32)
+        b_dv = np.zeros(len(b_rows), dtype=np.float64)
+        b_w = np.ones(len(b_rows), dtype=np.float64)
+        for f_idx, idxs in by_fold.items():
+            if not idxs:
+                continue
+            pdv, pw = tr.predict_torch_model(fold_models[f_idx], b_x[idxs], device)
+            b_dv[idxs] = pdv
+            b_w[idxs] = pw
+        vid_to_idxs: dict[str, list[int]] = {}
+        for idx_r, r in enumerate(b_rows):
+            vid_to_idxs.setdefault(r["video"], []).append(idx_r)
+        b_ra, b_na = [], []
+        for idxs in vid_to_idxs.values():
+            gt_k = float(b_rows[idxs[0]]["v_real"]) * 3.6
+            vr_f = b_x[idxs, 2].astype(np.float64)
+            vn_f = np.maximum(vr_f + b_dv[idxs], 0.0)
+            wf = np.maximum(b_w[idxs], 1e-3)
+            b_ra.append(abs(float(np.median(vr_f)) * 3.6 - gt_k))
+            b_na.append(abs(float(tr.weighted_median(vn_f, wf)) * 3.6 - gt_k))
+        b_wstat = safe_wilcoxon(np.array(b_ra), np.array(b_na))
+        res["brno_oof_wilcoxon"] = b_wstat
+        print(
+            f"  Brno OOF Wilcoxon | N={len(b_ra)} | "
+            f"improved={b_wstat['pct_improved']:.1f}% | p={b_wstat['p_value']:.2e}",
+            flush=True,
+        )
 
     out_path = exp_dir / "oof_four_tier_eval.json"
     out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")

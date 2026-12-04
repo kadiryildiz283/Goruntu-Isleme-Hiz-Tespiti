@@ -1,0 +1,940 @@
+% Springer Nature Journal of Real-Time Image Processing (JRTIP) Makalesi — Birebir Türkçe Çeviri
+% Derleme sırası: pdflatex main_tr && bibtex main_tr && pdflatex main_tr && pdflatex main_tr
+
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{array}
+
+% Türkçe başlık ve etiket yerelleştirmesi (babel '=' çakışması olmadan)
+\renewcommand{\figurename}{Şekil}
+\renewcommand{\tablename}{Tablo}
+\renewcommand{\refname}{Kaynaklar}
+\renewcommand{\abstractname}{Özet}
+
+% Otomatik üretilen deneysel metrikler (paper_experiments/jrtip_v2/final_metrics.json)
+\IfFileExists{metrics_macros.tex}{\input{metrics_macros.tex}}{}
+
+% Güvenli yedek makrolar
+\providecommand{\rigBlackMae}{0.27}
+\providecommand{\rigBlackMape}{0.59}
+\providecommand{\rigWoodRawMae}{0.72}
+\providecommand{\rigWoodRawMape}{1.51}
+\providecommand{\rigWoodNrcMae}{--}
+\providecommand{\rigWoodNrcMape}{--}
+\providecommand{\rigSlowMae}{0.076}
+\providecommand{\rigSlowMape}{1.27}
+\providecommand{\rigSatMean}{73.26}
+\providecommand{\rigSatStd}{0.63}
+\providecommand{\fpsOneThread}{3.31}
+\providecommand{\fpsTwentyFourThreads}{17.07}
+\providecommand{\fpsSpeedup}{5.16}
+\providecommand{\eToEFpsTwentyFour}{15.65}
+\providecommand{\downstreamMsPerFrame}{0.27}
+\providecommand{\downstreamFps}{3,704}
+\providecommand{\yoloMsPerFrame}{58.32}
+\providecommand{\kalmanUsPerFrame}{0.30}
+\providecommand{\nrcUsPerFrame}{16.6}
+\providecommand{\peakRssTwentyFourGb}{3.12}
+\providecommand{\vsVlmN}{400}
+\providecommand{\vsVlmRawMae}{--}
+\providecommand{\vsVlmRawMape}{--}
+\providecommand{\vsVlmNrcMae}{--}
+\providecommand{\vsVlmNrcMedian}{--}
+\providecommand{\vsVlmNrcRmse}{--}
+\providecommand{\vsVlmNrcMape}{--}
+\providecommand{\vsVlmCiLo}{--}
+\providecommand{\vsVlmCiHi}{--}
+\providecommand{\vsVlmPval}{--}
+\providecommand{\vlmLatencyMedianSec}{--}
+\providecommand{\vlmLatencyPninetyfiveSec}{--}
+\providecommand{\vlmHfovMean}{--}
+\providecommand{\vlmHfovStd}{--}
+\providecommand{\vlmWidthMean}{--}
+\providecommand{\vlmHcamMean}{--}
+\providecommand{\vlmHcamStd}{--}
+\providecommand{\vsClassN}{400}
+\providecommand{\vsClassRawMae}{--}
+\providecommand{\vsClassRawMape}{--}
+\providecommand{\vsClassNrcMae}{--}
+\providecommand{\vsClassNrcMedian}{--}
+\providecommand{\vsClassNrcRmse}{--}
+\providecommand{\vsClassNrcMape}{--}
+\providecommand{\vsClassCiLo}{--}
+\providecommand{\vsClassCiHi}{--}
+\providecommand{\vsClassPval}{--}
+\providecommand{\vsCalibN}{400}
+\providecommand{\vsCalibRawMae}{--}
+\providecommand{\vsCalibRawMape}{--}
+\providecommand{\vsCalibNrcMae}{--}
+\providecommand{\vsCalibNrcMedian}{--}
+\providecommand{\vsCalibNrcRmse}{--}
+\providecommand{\vsCalibNrcMape}{--}
+\providecommand{\vsCalibCiLo}{--}
+\providecommand{\vsCalibCiHi}{--}
+\providecommand{\vsCalibPval}{--}
+\providecommand{\vsOracleN}{400}
+\providecommand{\vsOracleRawMae}{--}
+\providecommand{\vsOracleRawMape}{--}
+\providecommand{\vsOracleNrcMae}{--}
+\providecommand{\vsOracleNrcMedian}{--}
+\providecommand{\vsOracleNrcRmse}{--}
+\providecommand{\vsOracleNrcMape}{--}
+\providecommand{\vsOracleCiLo}{--}
+\providecommand{\vsOracleCiHi}{--}
+\providecommand{\vsOraclePval}{--}
+\providecommand{\ablPinholeMae}{--}
+\providecommand{\ablPinholeMedian}{--}
+\providecommand{\ablPinholeRmse}{--}
+\providecommand{\ablPinholeMape}{--}
+\providecommand{\ablPinholeGndPct}{--}
+\providecommand{\ablGroundMae}{--}
+\providecommand{\ablGroundMedian}{--}
+\providecommand{\ablGroundRmse}{--}
+\providecommand{\ablGroundMape}{--}
+\providecommand{\ablGroundGndPct}{--}
+\providecommand{\ablCpeMae}{--}
+\providecommand{\ablCpeMedian}{--}
+\providecommand{\ablCpeRmse}{--}
+\providecommand{\ablCpeMape}{--}
+\providecommand{\ablCpeGndPct}{--}
+\providecommand{\ablSgpeMae}{--}
+\providecommand{\ablSgpeMedian}{--}
+\providecommand{\ablSgpeRmse}{--}
+\providecommand{\ablSgpeMape}{--}
+\providecommand{\ablSgpeGndPct}{--}
+\providecommand{\ablMicroMae}{--}
+\providecommand{\ablMicroMedian}{--}
+\providecommand{\ablMicroRmse}{--}
+\providecommand{\ablMicroMape}{--}
+\providecommand{\ablMicroGndPct}{--}
+\providecommand{\ablFullMae}{--}
+\providecommand{\ablFullMedian}{--}
+\providecommand{\ablFullRmse}{--}
+\providecommand{\ablFullMape}{--}
+\providecommand{\ablFullGndPct}{--}
+\providecommand{\nrcOofVsMae}{--}
+\providecommand{\nrcOofVsMedian}{--}
+\providecommand{\nrcOofVsRmse}{--}
+\providecommand{\nrcOofVsMape}{--}
+\providecommand{\nrcOofVsRawMae}{--}
+\providecommand{\nrcOofVsPval}{--}
+\providecommand{\nrcOofVsPctImproved}{--}
+\providecommand{\nrcOofVsCiLo}{--}
+\providecommand{\nrcOofVsCiHi}{--}
+\providecommand{\vsBinLowMae}{--}
+\providecommand{\vsBinMidMae}{--}
+\providecommand{\vsBinHighMae}{--}
+\providecommand{\nrcOofRigMae}{--}
+\providecommand{\nrcOofRigMape}{--}
+\providecommand{\nrcOofRigRawMae}{--}
+\providecommand{\nrcOofRigRawMape}{--}
+\providecommand{\probeTabletopPct}{--}
+\providecommand{\probeRigFortyPct}{--}
+\providecommand{\vsLovoRawMae}{--}
+\providecommand{\vsLovoNrcMae}{--}
+\providecommand{\vsLovoNrcMedian}{--}
+\providecommand{\vsLovoNrcRmse}{--}
+\providecommand{\vsLovoNrcMape}{--}
+\providecommand{\vsLovoPval}{--}
+\providecommand{\arRawVsMae}{--}
+\providecommand{\arRawVsMape}{--}
+\providecommand{\arRawRigMae}{--}
+\providecommand{\arRawRigMape}{--}
+\providecommand{\arRawWoodMae}{--}
+\providecommand{\arRawWoodMape}{--}
+\providecommand{\arRidgeVsMae}{--}
+\providecommand{\arRidgeVsMape}{--}
+\providecommand{\arRidgeRigMae}{--}
+\providecommand{\arRidgeRigMape}{--}
+\providecommand{\arRidgeWoodMae}{--}
+\providecommand{\arRidgeWoodMape}{--}
+\providecommand{\arAddVsMae}{--}
+\providecommand{\arAddVsMape}{--}
+\providecommand{\arAddRigMae}{--}
+\providecommand{\arAddRigMape}{--}
+\providecommand{\arAddWoodMae}{--}
+\providecommand{\arAddWoodMape}{--}
+\providecommand{\arMicroVsMae}{--}
+\providecommand{\arMicroVsMape}{--}
+\providecommand{\arMicroRigMae}{--}
+\providecommand{\arMicroRigMape}{--}
+\providecommand{\arMicroWoodMae}{--}
+\providecommand{\arMicroWoodMape}{--}
+\providecommand{\arNoPriorVsMae}{--}
+\providecommand{\arNoPriorVsMape}{--}
+\providecommand{\arNoPriorRigMae}{--}
+\providecommand{\arNoPriorRigMape}{--}
+\providecommand{\arNoPriorWoodMae}{--}
+\providecommand{\arNoPriorWoodMape}{--}
+\providecommand{\arFullVsMae}{--}
+\providecommand{\arFullVsMape}{--}
+\providecommand{\arFullRigMae}{--}
+\providecommand{\arFullRigMape}{--}
+\providecommand{\arFullWoodMae}{--}
+\providecommand{\arFullWoodMape}{--}
+\providecommand{\fgDropKinVsMae}{--}
+\providecommand{\fgDropKinBrnoMae}{--}
+\providecommand{\fgDropKinRigMae}{--}
+\providecommand{\fgDropKinRigMape}{--}
+\providecommand{\fgDropKalVsMae}{--}
+\providecommand{\fgDropKalBrnoMae}{--}
+\providecommand{\fgDropKalRigMae}{--}
+\providecommand{\fgDropKalRigMape}{--}
+\providecommand{\fgDropFlowVsMae}{--}
+\providecommand{\fgDropFlowBrnoMae}{--}
+\providecommand{\fgDropFlowRigMae}{--}
+\providecommand{\fgDropFlowRigMape}{--}
+\providecommand{\fgDropBoxVsMae}{--}
+\providecommand{\fgDropBoxBrnoMae}{--}
+\providecommand{\fgDropBoxRigMae}{--}
+\providecommand{\fgDropBoxRigMape}{--}
+\providecommand{\fgDropTrkVsMae}{--}
+\providecommand{\fgDropTrkBrnoMae}{--}
+\providecommand{\fgDropTrkRigMae}{--}
+\providecommand{\fgDropTrkRigMape}{--}
+\providecommand{\foreN}{96}
+\providecommand{\foreRawMae}{--}
+\providecommand{\forePassCvMae}{--}
+\providecommand{\forePassCvMedian}{--}
+\providecommand{\forePassCvMape}{--}
+\providecommand{\forePassCvPval}{--}
+\providecommand{\foreLocoMae}{--}
+\providecommand{\foreZeroShotMae}{--}
+\providecommand{\foreConstMae}{--}
+\providecommand{\foreGtStd}{--}
+\providecommand{\foreLocoEufy}{--}
+\providecommand{\foreLocoKasa}{--}
+\providecommand{\foreLocoLorex}{--}
+\providecommand{\foreLocoRing}{--}
+\providecommand{\foreLocoSwann}{--}
+\providecommand{\fsVlmRawMae}{--}
+\providecommand{\fsVlmNrcMae}{--}
+\providecommand{\fsVlmNrcMed}{--}
+\providecommand{\fsClassRawMae}{--}
+\providecommand{\fsClassNrcMae}{--}
+\providecommand{\fsClassNrcMed}{--}
+\providecommand{\fsCalibRawMae}{--}
+\providecommand{\fsCalibNrcMae}{--}
+\providecommand{\fsCalibNrcMed}{--}
+\providecommand{\fsOracleRawMae}{--}
+\providecommand{\fsOracleNrcMae}{--}
+\providecommand{\fsOracleNrcMed}{--}
+\providecommand{\rcVlmFullMae}{--}
+\providecommand{\rcVlmFiftyMae}{--}
+\providecommand{\rcVlmFullRmse}{--}
+\providecommand{\rcVlmFiftyRmse}{--}
+\providecommand{\rcClassFullMae}{--}
+\providecommand{\rcClassFiftyMae}{--}
+\providecommand{\rcClassFullRmse}{--}
+\providecommand{\rcClassFiftyRmse}{--}
+\providecommand{\rcCalibFullMae}{--}
+\providecommand{\rcCalibNinetyfiveMae}{--}
+\providecommand{\rcCalibFullRmse}{--}
+\providecommand{\rcCalibNinetyfiveRmse}{--}
+\providecommand{\rcForeFullMae}{--}
+\providecommand{\rcForeNinetyfiveMae}{--}
+\providecommand{\rcForeNinetyMae}{--}
+\providecommand{\rcForeFiftyMae}{--}
+\providecommand{\rcForeFullRmse}{--}
+\providecommand{\rcForeNinetyfiveRmse}{--}
+\providecommand{\rcForeNinetyRmse}{--}
+\providecommand{\rcForeFiftyRmse}{--}
+\providecommand{\nrcFullKb}{273.4}
+\providecommand{\nrcMicroKb}{45.3}
+\providecommand{\vlmKoneHfovStd}{4.53}
+\providecommand{\vlmKonePninetyfive}{15.36}
+\providecommand{\vlmKoneRmse}{7.57}
+\providecommand{\vlmKfiveHfovStd}{2.43}
+\providecommand{\vlmKfivePninetyfive}{12.16}
+\providecommand{\vlmKfiveRmse}{7.47}
+\providecommand{\vlmKnineHfovStd}{1.94}
+\providecommand{\vlmKninePninetyfive}{11.87}
+\providecommand{\vlmKnineRmse}{7.22}
+\providecommand{\vsVlmVoneRawMae}{6.13}
+\providecommand{\vsVlmVoneNrcMae}{5.66}
+\providecommand{\vsVlmVoneNrcMed}{4.98}
+\providecommand{\vsVlmVoneMape}{8.25}
+\providecommand{\vsVlmVonePninetyfive}{14.56}
+\providecommand{\vsVlmVtwoPninetyfive}{6.39}
+\providecommand{\vsVlmVoneLatSec}{38.5}
+\providecommand{\vsVlmVoneHfovMean}{69.9}
+\providecommand{\vsVlmVoneHfovStd}{4.53}
+\providecommand{\vsVlmAnchorPct}{88.2}
+\providecommand{\vsVlmWidthStd}{75}
+\providecommand{\vsVlmUpgradePval}{< 10^{-10}}
+\providecommand{\fsVlmVoneRawMae}{19.22}
+\providecommand{\fsVlmVoneNrcMae}{3.35}
+\providecommand{\fsVlmVoneMape}{6.95}
+\providecommand{\fsVlmVtwoMape}{2.77}
+\providecommand{\fsVlmVonePninetyfive}{9.54}
+\providecommand{\fsVlmVtwoPninetyfive}{3.15}
+\providecommand{\fsVlmVoneLatSec}{29.1}
+\providecommand{\fsVlmVtwoLatSec}{5.9}
+\providecommand{\fsVlmVoneHfovMean}{76.1}
+\providecommand{\fsVlmVtwoHfovMean}{95.3}
+\providecommand{\fsVlmVtwoHfovStd}{6.2}
+\providecommand{\fsVlmAnchorPct}{65.1}
+\providecommand{\fsVlmUpgradePval}{= 1.51\times 10^{-8}}
+\providecommand{\pyKalmanUs}{--}
+\providecommand{\rsKalmanUs}{--}
+\providecommand{\pyVsRsSpeedup}{--}
+\providecommand{\utfprN}{854}
+\providecommand{\utfprGtTotal}{884}
+\providecommand{\utfprRecallPct}{96.6}
+\providecommand{\utfprSolveMs}{0.13}
+\providecommand{\utfprCalRawMae}{4.50}
+\providecommand{\utfprCalRawMed}{3.50}
+\providecommand{\utfprCalRawMape}{10.67}
+\providecommand{\utfprCalRawPninetyfive}{11.42}
+\providecommand{\utfprCalNrcMae}{1.47}
+\providecommand{\utfprCalNrcMed}{0.99}
+\providecommand{\utfprCalNrcRmse}{2.57}
+\providecommand{\utfprCalNrcMape}{3.51}
+\providecommand{\utfprCalNrcPninetyfive}{3.74}
+\providecommand{\utfprCalPval}{< 10^{-10}}
+\providecommand{\utfprCalPctImproved}{80.6}
+\providecommand{\utfprCarsN}{832}
+\providecommand{\utfprCarsNrcMae}{1.36}
+\providecommand{\utfprMotosN}{22}
+\providecommand{\utfprMotosRawMae}{10.35}
+\providecommand{\utfprMotosNrcMae}{5.45}
+\providecommand{\utfprLaneOneMae}{1.62}
+\providecommand{\utfprLaneTwoMae}{1.71}
+\providecommand{\utfprLaneThreeMae}{1.18}
+\providecommand{\utfprCalCiLo}{1.34}
+\providecommand{\utfprCalCiHi}{1.62}
+\providecommand{\utfprVlmRawMae}{10.30}
+\providecommand{\utfprVlmRawMed}{10.40}
+\providecommand{\utfprVlmRawMape}{23.36}
+\providecommand{\utfprVlmNrcMae}{4.02}
+\providecommand{\utfprVlmNrcMed}{3.38}
+\providecommand{\utfprVlmNrcMape}{8.70}
+\providecommand{\utfprVlmPctImproved}{91.0}
+\providecommand{\utfprZeroShotMae}{4.67}
+\providecommand{\utfprZeroShotMed}{3.99}
+\providecommand{\utfprZeroShotMape}{10.99}
+\providecommand{\utfprCrossSoneToStwoMae}{1.57}
+\providecommand{\utfprCrossSoneToStwoMed}{1.03}
+\providecommand{\utfprCrossSoneToStwoMape}{3.90}
+\providecommand{\utfprCrossStwoToSoneMae}{1.47}
+\providecommand{\utfprCrossStwoToSoneMed}{0.96}
+\providecommand{\utfprCrossStwoToSoneMape}{3.53}
+\providecommand{\utfprLovoMae}{1.35}
+\providecommand{\utfprLovoMed}{0.92}
+\providecommand{\utfprLovoRmse}{2.27}
+\providecommand{\utfprLovoMape}{3.28}
+\providecommand{\utfprLovoCarsMae}{1.26}
+\providecommand{\utfprLovoMotosMae}{4.74}
+\providecommand{\utfprCarsRawMae}{4.39}
+\providecommand{\nrcHiddenDim}{128}
+\providecommand{\brnoSessions}{21}
+\providecommand{\brnoGtTotal}{21,039}
+\providecommand{\brnoN}{18,676}
+\providecommand{\brnoRecallPct}{88.8}
+\providecommand{\brnoSolveMs}{0.21}
+\providecommand{\brnoCpeTwoRawMae}{9.16}
+\providecommand{\brnoCpeTwoRawMed}{7.83}
+\providecommand{\brnoCpeTwoRawRmse}{11.30}
+\providecommand{\brnoCpeTwoRawMape}{11.35}
+\providecommand{\brnoCpeTwoRawPninetyfive}{20.50}
+\providecommand{\brnoOofN}{18,669}
+\providecommand{\brnoOofRawMae}{9.43}
+\providecommand{\brnoOofRawMed}{8.04}
+\providecommand{\brnoOofRawMape}{11.76}
+\providecommand{\brnoOofNrcMae}{4.87}
+\providecommand{\brnoOofNrcMed}{3.92}
+\providecommand{\brnoOofNrcRmse}{6.38}
+\providecommand{\brnoOofNrcMape}{6.12}
+\providecommand{\brnoOofNrcPninetyfive}{12.29}
+\providecommand{\brnoOofCiLo}{4.80}
+\providecommand{\brnoOofCiHi}{4.94}
+\providecommand{\brnoOofPval}{< 10^{-10}}
+\providecommand{\brnoOofPctImproved}{--}
+\providecommand{\brnoZeroShotMae}{--}
+\providecommand{\brnoZeroShotMed}{--}
+\providecommand{\brnoZeroShotMape}{--}
+\providecommand{\brnoCenterRawMae}{--}
+\providecommand{\brnoCenterNrcMae}{--}
+\providecommand{\brnoCenterNrcMed}{--}
+\providecommand{\brnoCenterNrcMape}{--}
+\providecommand{\brnoLeftRawMae}{--}
+\providecommand{\brnoLeftNrcMae}{--}
+\providecommand{\brnoLeftNrcMed}{--}
+\providecommand{\brnoLeftNrcMape}{--}
+\providecommand{\brnoRightRawMae}{--}
+\providecommand{\brnoRightNrcMae}{--}
+\providecommand{\brnoRightNrcMed}{--}
+\providecommand{\brnoRightNrcMape}{--}
+\providecommand{\brnoZpRawMae}{12.07}
+\providecommand{\brnoZpRawMed}{8.60}
+\providecommand{\brnoZpRawMape}{14.83}
+\providecommand{\brnoZpNrcMae}{--}
+\providecommand{\brnoZpNrcMed}{--}
+\providecommand{\brnoZpNrcMape}{--}
+\providecommand{\rcBrnoFullMae}{--}
+\providecommand{\rcBrnoNinetyfiveMae}{--}
+\providecommand{\rcBrnoNinetyMae}{--}
+\providecommand{\rcBrnoFiftyMae}{--}
+\providecommand{\rcBrnoFullRmse}{--}
+\providecommand{\rcBrnoFiftyRmse}{--}
+\providecommand{\cpeVtwoTotalRows}{420,829}
+\providecommand{\cpeVtwoBrnoRows}{402,425}
+\providecommand{\cpeVtwoBrnoZErr}{2.08}
+\providecommand{\cpeVtwoBrnoFarZErr}{1.74}
+\providecommand{\cpeVtwoFsZErr}{4.21}
+\providecommand{\cpeVtwoVsZErr}{2.55}
+\providecommand{\arRawBrnoMae}{--}
+\providecommand{\arRawBrnoMape}{--}
+\providecommand{\arRidgeBrnoMae}{--}
+\providecommand{\arRidgeBrnoMape}{--}
+\providecommand{\arAddBrnoMae}{--}
+\providecommand{\arAddBrnoMape}{--}
+\providecommand{\arMicroBrnoMae}{--}
+\providecommand{\arMicroBrnoMape}{--}
+\providecommand{\arNoPriorBrnoMae}{--}
+\providecommand{\arNoPriorBrnoMape}{--}
+\providecommand{\arNinetySixVsMae}{--}
+\providecommand{\arNinetySixBrnoMae}{--}
+\providecommand{\arNinetySixRigMape}{--}
+\providecommand{\arNinetySixWoodMape}{--}
+\providecommand{\arFullBrnoMae}{--}
+\providecommand{\arFullBrnoMape}{--}
+
+\newcommand{\safeincludegraphics}[2][width=\textwidth]{%
+  \IfFileExists{#2}{\includegraphics[#1]{#2}}{\fbox{\parbox{0.85\linewidth}{\centering\vspace{1.0cm}\texttt{\detokenize{#2}} (görsel bekleniyor)\vspace{1.0cm}}}}%
+}
+
+\begin{document}
+
+\title[Gerçek Zamanlı Ön-Bilgisiz Monoküler 3B Hız Tahmini]{Tek Seferlik Yerel VLM Başlatması, Temas Noktası Geometrisi ve Ölçekten Bağımsız Sinirsel Artık Kalibrasyonu ile Gerçek Zamanlı Ön-Bilgisiz Monoküler 3B Hız Tahmini}
+
+\author*[1]{\fnm{Kadir} \sur{Yıldız}}\email{dev@kadiryildiz.com.tr}
+\author[2]{\fnm{Ersan} \sur{Okatan}}
+
+\affil*[1]{\orgdiv{Bilgisayar Mühendisliği Anabilim Dalı, Fen Bilimleri Enstitüsü}, \orgname{Burdur Mehmet Akif Ersoy Üniversitesi}, \orgaddress{\city{Burdur}, \country{Türkiye}}}
+\affil[2]{\orgdiv{Bilgisayar Mühendisliği Bölümü}, \orgname{Burdur Mehmet Akif Ersoy Üniversitesi}, \orgaddress{\city{Burdur}, \country{Türkiye}}}
+
+\abstract{%
+Monoküler görüntü tabanlı hız tahmini, akıllı ulaşım sistemleri (ITS) ve laboratuvar hareket metrolojisi için radar ve LiDAR'a düşük maliyetli bir alternatif sunar. Ancak pratikte gerçek dünya kurulumu; manuel kamera kalibrasyonu, perspektif derinlik gürültüsü, ölçekler arası kırılganlık, çoklu nesne örtüşmesi ve işaretlenmemiş hata modları nedeniyle darboğazda kalmaktadır. Mevcut gerçek zamanlı yöntemler ya manuel yol çizgisi kalibrasyonuna ya da yalnızca otoyol sahneleri için eğitilmiş trafiğe özgü kaçış noktası tespitçilerine dayanmaktadır. Bu çalışmada genel yer düzlemi hareketi için ön-bilgisiz anlamsal ve geometrik kamera başlatmasını, çok sınıflı takibi, hibrit 3B-denetimli ve öz-denetimli temas noktası geometrisini, ölçekten bağımsız artık kalibrasyonunu ve seçici belirsizlik reddini birleştiren iki aşamalı, saf Rust tabanlı gerçek zamanlı bir monoküler 3B hız tahmin çerçevesi sunuyoruz. Aşama~1'de ($t=0$, kamera kurulumu başına yalnızca bir kez çalışır), yerel olarak barındırılan bir Görsel-Dil Modeli (\texttt{qwen3.8:27b}), üzerine $0$--$1000$ görsel koordinat cetveli yerleştirilmiş hareket tabanlı seçilmiş anahtar kareleri analiz eder ve olasılıksal log-uzay \textsc{AutoScale} modülü aracılığıyla göreli boyutlu sahne referanslarını (çapa/anchor) ortanca \vlmLatencyMedianSec$\,\text{sn}$ içinde çözümler. Bu anlamsal ön-bilgiler; saf Rust \textsc{GeoCalib} perspektif alanı optimizasyonu (yerçekimi eğimi/yatması ve optik olarak kapılanmış odak uzaklığı), kapalı form paralel iz kaçış noktası odak kurtarma (\textsc{MotionVP}) ve kapalı form öz-denetimli ufuk eğimi kalibrasyonu (\textsc{SGPE}) ile birleştirilir. Aşama~2'de ($t>0$), sıfır C++ bağımlılığına sahip Rust motoru; \textsc{YOLO26s} tespiti, saf Rust SORT tarzı çok sınıflı yer düzlemi takibi, $Z^2$-duyarlı temas noktası tahmini (\textsc{CPE v2}, kinematik öz-denetim ile \cpeVtwoBrnoRows{} lazer-kapılı 3B yörüngeyi birleştiren toplam \cpeVtwoTotalRows{} kare üzerinde eğitilmiş), yatması düzeltilmiş $\chi^2$ çift derinlik füzyonu (alt/yan kenar kırpılma yedeklemeli), uyarlamalı-$R$ 3B Kalman filtresi, boyutsuz çarpımsal log-hız Sinirsel Artık Düzelticisi (\textsc{UniversalPhysicsNRC}) ve seçici risk-kapsama ret kapısını çalıştırır. İyimser değerlendirme yanlılığını önlemek için, hızda neredeyse beş büyüklük mertebesini ($5\,\text{mm/s}$'den $144\,\text{km/sa}$'e, $>20{,}000$ doğrulanmış geçiş) kapsayan beş seviyeli bir doğrulama merdiveninde kesinlikle sızıntısız bir protokol uyguluyoruz: (1)~bir ESP32 lineer raylı mekatronik masaüstü düzeneği ($5$--$70\,\text{mm/s}$, CAD kalibreli optik MAPE \%\rigBlackMape{}, görülmemiş doğal ahşap arka plan NRC MAPE \%\rigWoodNrcMape{}, ayrıca \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$ düzeyinde açık döngü eyleyici doyumu teşhisi); (2)~eksiksiz 400 videoluk/13 araçlık \textsc{VS13} kıyaslama veri seti ($30$--$105\,\text{km/sa}$); (3)~\textsc{ForeSpeed} veri setinden tekilleştirilmiş 110 çok kameralı CCTV akışı; (4)~\textsc{UTFPR}/Luvizon'dan \utfprGtTotal{} sertifikalı indüktif döngü çok şeritli şehir içi geçişi (\utfprN{} eşleşen, \%\utfprRecallPct{} duyarlılık, otomobil ve motosikletler, kapalı ve güneşli günler); ve (5)~\textsc{BrnoCompSpeed}'in \brnoSessions{} çok şeritli otoyol kamera oturumunun tamamı (\brnoGtTotal{} radar doğrulamalı araç, \brnoN{} eşleşen, \%\brnoRecallPct{} duyarlılık, $40.1$--$144.0\,\text{km/sa}$). Tam \textsc{VS13} ($N=\vsCalibN$) üzerinde monoküler ölçek belirsizliğini dört ön-bilgi katmanı boyunca ayrıştırıyoruz: tamamen ön-bilgisiz VLM (\vsVlmNrcMae$\,\text{km/sa}$ MAE, \%\vsVlmNrcMape{} MAPE), sabit sınıf ön-bilgisi (\vsClassNrcMae$\,\text{km/sa}$), araç modeli gizli kalibre kamera (\vsCalibNrcMae$\,\text{km/sa}$ MAE, \%\vsCalibNrcMape{} MAPE) ve kâhin üst sınırı (\vsOracleNrcMae$\,\text{km/sa}$); 13 araçlık LOVO transferinde \vsLovoNrcMae$\,\text{km/sa}$ MAE elde ediyoruz ($p \vsLovoPval$). Birebir aynı tek \nrcFullKb$\,\text{KB}$ ONNX modeli içinde kesin oturum gruplu katman-dışı (OOF) değerlendirme \textsc{UTFPR}'de \utfprCalNrcMae$\,\text{km/sa}$ MAE (\utfprCalNrcMed$\,\text{km/sa}$ medyan, \%\utfprCalNrcMape{} MAPE) ve \textsc{BrnoCompSpeed}'deki görülmemiş otoyol kameralarında \brnoOofNrcMae$\,\text{km/sa}$ MAE (\brnoOofNrcMed$\,\text{km/sa}$ medyan, \%\brnoOofNrcMape{} MAPE; \textsc{CPE\_V1} ham fizik hatasını $\%50$'nin üzerinde azaltarak) elde ederken, sıfır kalibrasyonlu \textsc{GeoCalib}+\textsc{MotionVP} manuel kalibrasyon olmaksızın \brnoZpRawMae$\,\text{km/sa}$ ham (\brnoZpRawMed$\,\text{km/sa}$ medyan; temiz dikey ipuçlu kameralarda $3.92$--$5.85\,\text{km/sa}$) ve \brnoZpNrcMae$\,\text{km/sa}$ OOF NRC MAE değerine ulaşır. GPU hızlandırması olmadan bir AMD Ryzen~AI~9~HX~370 işlemcide tüm aşağı akış 3B fizik ve sinirsel kalibrasyon hattı \downstreamMsPerFrame$\,\text{ms/kare}$ sürede (\downstreamFps$\,\text{FPS}$; Kalman \kalmanUsPerFrame$\,\mu\text{s}$ ve NRC \nrcUsPerFrame$\,\mu\text{s}$) çalışarak 1080p hesaplamada \fpsTwentyFourThreads$\,\text{FPS}$ verimliliğe (\fpsSpeedup$\times$ iş parçacığı ölçeklenmesi) ulaşır.%
+}
+
+\keywords{Monoküler 3B hız tahmini, Gerçek zamanlı görüntü işleme, Görsel-Dil Modeli başlatması, Sinirsel artık kalibrasyonu, Seçici belirsizlik tahmini, Rust gömülü görüntüleme}
+
+\maketitle
+
+% ============================================================================
+\section{Giriş}\label{sec:intro}
+% ============================================================================
+
+Tek bir monoküler kameradan nesne ve araç hızının doğru ve müdahalesiz ölçümü; akıllı ulaşım sistemleri (ITS), trafik güvenliği denetimi, adli kaza yeniden yapılandırması ve endüstriyel robotik metrolojisi için temel bir yetenektir~\cite{fernandez2021survey,luvizon2017video,iuliani2025forespeed}. İndüktif döngü dedektörleri, Doppler radar veya LiDAR optik kapılarının aksine monoküler kameralar ne yıkıcı yol kazı çalışması ne de pahalı aktif vericiler gerektirir. Ancak 2B bir görüntü dizisinden metrik 3B hızı kurtarmak, sahne geometrisi ve metrik ölçek olmadan matematiksel olarak eksik tanımlı (ill-posed) bir problemdir~\cite{hartley2004mvg}.
+
+Son dönemdeki gerçek zamanlı monoküler hız tahmincileri, sabit trafik gözetim kıyaslamalarında önemli ilerlemeler kaydetmiştir. Özellikle Macko ve ark.~\cite{macko2025efficient}, yakın zamanda bu dergide verimli bir nicemlenmiş \textsc{YOLOv6} tespitçisini kaçış noktası 3B sınırlayıcı kutu geometrisiyle~\cite{kocur2020detection} birleştirmenin \textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} üzerinde $0.58\,\text{km/sa}$ medyan hataya ve önceki RetinaNet tabanlı hatlara kıyasla $5.5\times$ daha yüksek işleme hızına ulaştığını göstermiştir. Revaud ve Humenberger~\cite{revaud2021robust} ise çok araçlı trafik akışları boyunca 3B yeniden projeksiyon optimizasyonu yaparak manuel şerit çizgisi kalibrasyonunu ortadan kaldırmıştır. Bu ilerlemelere rağmen, kısıtsız ve hızlı kurulumlu monoküler hız tahmini için dört temel boşluk sürmektedir:
+
+\begin{enumerate}
+    \item \textbf{Kurulum anı ön-bilgi bağımlılığı ve nicelenmemiş ölçek belirsizliği.} Kaçış noktası ve çok şeritli trafik otomatik kalibratörleri~\cite{sochor2019brnocompspeed,revaud2021robust,macko2025efficient}, düz çok şeritli otoyollardaki yoğun çok araçlı trafik istatistiklerine dayanır. Seyrek tek geçişli yol kenarı sahnelerinde (örn.\ \textsc{VS13}~\cite{djukanovic2022vs13}), adli CCTV kayıtlarında (\textsc{ForeSpeed}~\cite{iuliani2025forespeed}) veya masaüstü robotikte bu trafik akışı varsayımları çöker. Öte yandan, tamamen kalibrasyonsuz anahtar nokta/optik akış tahmincileri~\cite{su2026calibrationfree} \textsc{VS13} üzerinde hâlâ $\%11.7$--$\%15.0$ göreli hata üretmektedir. Önceki çalışmalar ayrıca bilinmeyen hedef boyutunun hata katkısını bilinmeyen kamera odak uzaklığından ($\mathrm{HFOV}$) nadiren ayrıştırmaktadır.
+    \item \textbf{Toplamsal sinirsel düzelticilerin ölçekler arası kırılganlığı.} Otoyol araçları ($30$--$105\,\text{km/sa}$) üzerinde eğitilen derin 1B-CNN veya toplamsal artık regresörleri ($\hat{v} = v_{\mathrm{raw}} + \Delta \hat{v}$), düşük hızlı robotik veya laboratuvar kinematiğine ($5$--$70\,\text{mm/s}$) aktarılamaz; çünkü yalnızca $0.1\,\text{m/s}$'lik bir toplamsal artık sapması bile $5\,\text{mm/s}$ hızda $\%2{,}000$ hata anlamına gelir ve fiziksel sıfır-hız sabit noktasını ihlal eder.
+    \item \textbf{Seçici belirsizlik ve ret kapısının yokluğu.} Gerçek zamanlı monoküler hatlar kaçınılmaz olarak kenar kırpılması, hareket bulanıklığı, uzak düşük pikselli hedefler veya tutarsız yer projeksiyonlarıyla karşılaşır. Bu tür bozulmalar sırasında işaretlenmemiş nokta tahminleri raporlamak, güvenlik açısından kritik ve adli iş akışlarında ağır kuyruk hatalarına yol açar~\cite{geifman2017selective}.
+    \item \textbf{Hız tahmin hatlarındaki gizli değerlendirme sızıntıları.} Monoküler kıyaslama setlerinin dikkatli denetimi üç yaygın tuzağı ortaya çıkarmaktadır: (i)~değerlendirme veya eğitim pencerelerini kesmek için gerçek (ground-truth) geçiş zaman damgalarının kullanılması, (ii)~etikete bağımlı örnek seçimi (ham tahmini gerçek hızdan sapan karelerin elenmesi) ve (iii)~aynı fiziksel geçişin çok kameralı veya çok kodekli kopyalarının çapraz doğrulama katmanlarına bölünmesi ya da dar sabit-hızlı veri setlerinde (örneğin sıradan bir sabit tahmincinin \foreConstMae$\,\text{km/sa}$ MAE elde ettiği \textsc{ForeSpeed}) sabit-hız kestirmesini açıklamadan düşük MAE raporlanması.
+\end{enumerate}
+
+Bu boşlukları gidermek için, tek seferlik anlamsal sahne başlatmasını deterministik mikrosaniye düzeyinde 3B fizik ve sinirsel artık çıkarımından ayıran iki aşamalı, saf Rust tabanlı gerçek zamanlı bir monoküler 3B hız tahmin mimarisi öneriyoruz (Şekil~\ref{fig:arch}). Algoritmik ve sistemsel katkılarımız şunlardır:
+
+\begin{itemize}
+    \item \textbf{Hibrit Ön-Bilgisiz Başlatma (Görsel-Çapa VLM v2 + \textsc{AutoScale} + \textsc{GeoCalib} + \textsc{MotionVP}):} $t=0$ anında yerel bir VLM (\texttt{qwen3.8:27b}), standartlaştırılmış fiziksel sahne çapalarını yerleştirmek ve lens bozulması/bakış açısı geometrisini sınıflandırmak için üzerine $0$--$1000$ koordinat cetveli eklenmiş hareket tabanlı seçilmiş anahtar kareleri inceler. Saf Rust tabanlı olasılıksal bir \textsc{AutoScale} çözücüsü, piksel tabanlı çapa oranlarını log-ölçek uzayında segment-duyarlı ön-bilgilerle birleştirir; bu yapı saf Rust \textsc{GeoCalib}~\cite{veicht2024geocalib} perspektif alanı optimizasyonu (nesneden bağımsız yerçekimi eğimi/yatması ve doğrusal lensle kapılanmış odak uzaklığı), kapalı form paralel iz kaçış noktası odak kurtarma (\textsc{MotionVP}) ve öz-denetimli ufuk eğimi kalibrasyonu (\textsc{SGPE}) ile bütünleştirilir. Ölçek belirsizliği hata bütçesini dört ön-bilgi katmanında ve \textsc{VS13} ile \textsc{ForeSpeed} üzerinde eşleştirilmiş v1$\to$v2 ablasyonuyla açıkça niceliyoruz.
+    \item \textbf{Saf Rust Çok Sınıflı Yer Düzlemi Takibi ve Hibrit Denetimli Çift Derinlik Füzyonu:} Sıfır bağımlılıklı SORT tarzı bir çoklu nesne takipçisini~\cite{bewley2016sort} (otomobil, kamyonet, otobüs, motosiklet, bisiklet, yaya ve VLM ile ölçeklenmiş keyfi nesneleri eşzamanlı destekleyen), ölçek-normalize $Z^2$-duyarlı temas noktası tahmincisi (\textsc{CPE v2}, kinematik öz-denetim ile \cpeVtwoBrnoRows{} 3B lazer-kapılı yörüngeyi birleştiren \cpeVtwoTotalRows{} karede eğitilmiş), optik eksen yatma (roll) düzeltmesi, zemin-keskinliği modülasyonlu $\chi^2$ çift derinlik tutarlılık kapısı (alt kenar temas reddi ve kenar girişi Kalman kovaryans sıfırlaması ile) ve sıfır hız güncellemeli (ZUPT) uyarlamalı-$R$ 3B Kalman filtresiyle birleştiriyoruz.
+    \item \textbf{Ölçekten Bağımsız Çarpımsal Sinirsel Artık Kalibrasyonu (\textsc{UniversalPhysicsNRC}):} Artık kalibrasyonunu 24 boyutsuz fiziksel değişmez $\Pi$ üzerinde boyutsuz çarpımsal log-hız uzayında ($v_{\mathrm{nrc}} = v_{\mathrm{raw}} \exp(\hat{s}(\Pi))$) formüle etmek; kesin pozitifliği, tam sıfır-hız sabit noktasını ve neredeyse beş büyüklük mertebesi boyunca ($5\,\text{mm/s}$'den $144\,\text{km/sa}$'e) tekdüze göreli Huber gradyanlarını garanti eder; tüm beş alan tek bir \nrcFullKb$\,\text{KB}$ ONNX modelinde ortaklaşa kalibre edilir.
+    \item \textbf{Seçici Belirsizlik Ret Kapısı ve Sıfır Bağımlılıklı Saf Rust Gerçek Zamanlı Motor:} Dayanıklı MAD hız yayılımı, $\chi^2$ yer kilidi oranı ve tespitçi güveninin birleştirilmesi; tek geçişli, konut CCTV ve büyük ölçekli otoyol trafiği genelinde kontrol edilebilir Risk-Kapsama çekimserliği sağlar. Doğrudan Rust ile (\texttt{tract\_onnx} + Rayon) geliştirilen tüm aşağı akış 3B hız motoru \downstreamMsPerFrame$\,\text{ms/kare}$ sürede (CPU üzerinde \downstreamFps$\,\text{FPS}$; şehir içi akışlarda \utfprSolveMs$\,\text{ms/iz}$ ve çok şeritli otoyollarda \brnoSolveMs$\,\text{ms/iz}$) çalışarak tespitçi çıkarımını tek işleme darboğazı olarak izole eder.
+    \item \textbf{Beş Seviyeli Sızıntısız Ölçekler Arası Doğrulama Merdiveni:} Sistemi $>20{,}000$ doğrulanmış geçiş boyunca uçtan uca doğruluyoruz: (1)~CAD kalibreli ESP32 lineer raylı masaüstü düzeneği (görülmemiş ahşap arka plan alan kayması ve açık döngü eyleyici doyumu teşhisi dâhil), (2)~eksiksiz 400 videoluk/13 araçlık \textsc{VS13} yol kenarı veri seti (13 araçlık LOVO ile), (3)~tekilleştirilmiş 110 çok kameralı \textsc{ForeSpeed} CCTV akışı (Fiziksel-Geçiş CV, LOCO, sıfır-atış transferi ve sabit-hız kestirme açıklaması ile), (4)~\textsc{UTFPR}/Luvizon~\cite{luvizon2017video} veri setinden \utfprGtTotal{} sertifikalı indüktif döngü çok şeritli şehir içi trafik geçişi (\utfprN{} eşleşen, otomobil ve motosikletler, kapalı ve güneşli günler) ve (5)~\textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} veri setinin \brnoSessions{} otoyol kamera oturumunun tamamı (\brnoGtTotal{} radar doğrulamalı araç, \brnoN{} eşleşen, $40.1$--$144.0\,\text{km/sa}$).
+\end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+    \caption{İki aşamalı gerçek zamanlı monoküler 3B hız tahmin mimarisi. Aşama~1 ($t=0$) kamera kurulumu başına yalnızca bir kez çalışarak Görsel-Çapa VLM v2 + \textsc{AutoScale} çıktısını saf Rust \textsc{GeoCalib} perspektif alanları, \textsc{MotionVP} odak kurtarma ve \textsc{SGPE} ufuk kilitlemesiyle birleştirir. Aşama~2 ($t>0$) C++ çalışma zamanı bağımlılığı olmadan saf Rust içinde \textsc{YOLO26s} + SORT tarzı çok sınıflı takiple kare başına yürütülür; tespit sonrası tüm modüller yalnızca \downstreamMsPerFrame$\,\text{ms/kare}$ gerektirir (CPU'da \downstreamFps$\,\text{FPS}$; çok şeritli trafikte \utfprSolveMs$\,\text{ms/iz}$).}
+    \label{fig:arch}
+\end{figure*}
+
+% ============================================================================
+\section{İlgili Çalışmalar}\label{sec:related}
+% ============================================================================
+
+Görüntü tabanlı hız tahmini, Fern{\'a}ndez-Llorca ve ark.~\cite{fernandez2021survey} tarafından kapsamlı biçimde derlenen dört ana paradigmaya ayrılır: manuel kalibreli homografi sistemleri, otomatik kalibreli trafik gözetim hatları, kalibrasyonsuz sinirsel/optik-akış regresörleri ve fizik bilgilendirmeli hibrit modeller.
+
+\subsection{Kalibreli ve Otomatik Kalibreli Monoküler Trafik Hatları}
+Erken dönem operasyonel sistemler; dama tahtası desenleri~\cite{zhang2000flexible}, boyalı yol işaretleri veya bilinen plaka boyutlarıyla yapılan manuel kamera kalibrasyonuna dayanmaktaydı. Luvizon ve ark.~\cite{luvizon2017video}, düzeltilmiş plaka anahtar noktalarını takip ederek şehir içi yollarda $-0.5\,\text{km/sa}$ ortalama hataya ulaşmış, ancak manuel yer düzlemi rektifikasyonu ve yüksek çözünürlüklü plaka görünürlüğü gerektirmiştir. Otoyol CCTV kameralarında kalibrasyonu otomatikleştirmek amacıyla Sochor ve ark.~\cite{sochor2019brnocompspeed}, \textsc{BrnoCompSpeed} kıyaslama setini ($>20{,}000$ LiDAR doğrulamalı araç) ve kaçış noktası ölçek kalibrasyonunu tanıtmıştır. Kocur ve Ft{\'a}{\v{c}}nik~\cite{kocur2020detection} kaçış noktası perspektif dönüşümleriyle 2B tespitleri 3B sınırlayıcı kutulara yansıtmış; Revaud ve Humenberger~\cite{revaud2021robust} ise kaçış noktası buluşsalları olmadan çok araçlı 3B yeniden projeksiyon kullanarak sahne geometrisini ve araç hızını ortaklaşa tahmin etmiştir. En yakın zamanda bu dergide Macko, Gajdo{\v{s}}ech ve Kocur~\cite{macko2025efficient}, kaçış noktası 3B çerçevesi içindeki RetinaNet'i eğitim sonrası nicemlenmiş \textsc{YOLOv6} ile değiştirerek \textsc{BrnoCompSpeed} üzerinde $0.58\,\text{km/sa}$ medyan hataya ve uç donanımda $5.5\times$ gerçek zamanlı hızlanmaya ulaşmıştır.
+
+Sahne ölçeğini ve kaçış noktalarını tahmin etmek için yoğun çok araçlı trafik istatistiklerinden yararlanan Macko ve ark.~\cite{macko2025efficient} ile Revaud ve Humenberger'in~\cite{revaud2021robust} aksine, yöntemimiz yoğun trafik akışlarının bulunmadığı tek geçişli yol kenarı, adli CCTV ve masaüstü senaryoları hedeflemektedir. Yalnızca tespitçi nicemleme hızında yarışmak yerine katkılarımız dikey ve tamamlayıcıdır: tek seferlik VLM sahne başlatması, $Z^2$-duyarlı temas noktası çift derinlik füzyonu, dört büyüklük mertebesi boyunca ölçekler arası çarpımsal artık kalibrasyonu ve seçici belirsizlik reddi.
+
+\subsection{Kalibrasyonsuz Kıyaslamalar ve Çok Kipli Veri Setleri}
+Düşük maliyetli yol kenarı sensörlerinden bireysel araç hızı tahminini değerlendirmek amacıyla {\DJ}ukanovi{\'c} ve ark.~\cite{djukanovic2022vs13}, daha önceki akustik çalışmaları~\cite{djukanovic2021acoustic} ($7.39\,\text{km/sa}$ akustik taban RMSE) genişleterek \textsc{VS13} ses-görüntü veri setini (1.2$\,\text{m}$ tripod yüksekliğinde bir GoPro Hero5 Session ile kaydedilen 13 farklı araca ait 400 hız sabitleyicili geçiş) yayımlamıştır. \textsc{VS13}'ün görüntü kipini kullanan Cvijeti{\'c} ve ark.~\cite{cvijetic2023yolo1dcnn}, YOLO Değişen Sınırlayıcı Kutu Alanı (CBBA) eğrilerini denetimli bir 1B-CNN ağına besleyerek açık kamera kalibrasyonu olmadan $2.76$--$5.79\,\text{km/sa}$ hatalar bildirmiş, ancak yöntem eğitim kamerasının odak geometrisiyle sınırlı kalmıştır. Çok yakın zamanda Su ve ark.~\cite{su2026calibrationfree}, bükülmüş optik akışlı tamamen kalibrasyonsuz 36 anahtar noktalı bir araç şablonu önermiş ve \textsc{VS13} üzerinde $\%15.0$ MAE ($\%10$ aykırı değer kırpması sonrası $\%11.7$) raporlamıştır. Adli CCTV analizi için Iuliani ve ark.~\cite{iuliani2025forespeed}, 2020 model bir Ford F-150'nin 14 kontrollü geçişini düşük ve yüksek perspektif açılarında ve gerçekçi DVR sıkıştırması altında altı heterojen dijital ve analog kameradan kaydeden \textsc{ForeSpeed} veri setini yayımlamıştır.
+
+\subsection{Fizik Bilgilendirmeli Artık Öğrenme ve Seçici Tahmin}
+Fizik bilgilendirmeli makine öğrenimi~\cite{karniadakis2021pinn}, örnek verimliliğini ve dağılım dışı genelleştirmeyi artırmak için analitik korunum yasalarını veya geometrik ön-bilgileri doğrudan sinir mimarilerine gömer. Görsel metrolojide saf uçtan uca regresörler kesin iğne deliği (pinhole) ve Kalman kinematiğini göz ardı ederken, saf analitik hatlar sistematik sınırlayıcı kutu genişlemesi, perspektif kısalması ve tam sayı piksel nicemleme yanlılıklarından muzdariptir. Eşzamanlı olarak, açık bir çekimserlik seçeneğine sahip seçici tahmin~\cite{geifman2017selective}, güvenlik açısından kritik görüntü modellerinin asgari kapsama kaybı karşılığında keskin kuyruk hatası düşüşü elde etmesini sağlar. Bu iki ilkeyi, geometri-duyarlı bir seçici ret kapısıyla eşleştirilmiş boyutsuz fiziksel değişmezler üzerindeki çarpımsal log-hız artık ağı aracılığıyla birleştiriyoruz.
+
+% ============================================================================
+\section{Yöntem}\label{sec:method}
+% ============================================================================
+
+\subsection{İki Aşamalı Mimari, Görsel-Çapa VLM Başlatması ve Olasılıksal \textsc{AutoScale}}\label{sec:vlm}
+
+Milyarlarca parametreli bir Görsel-Dil Modelini her karede çalıştırmak gerçek zamanlı görüntü işlemeyle bağdaşmaz. Bu nedenle çıkarımı kesin olarak ayrıştırılmış iki zamansal aşamaya bölüyoruz (Şekil~\ref{fig:arch}):
+
+\begin{itemize}
+    \item \textbf{Aşama 1 ($t=0$, Görsel-Çapa VLM Başlatması + Olasılıksal \textsc{AutoScale}):} Kamera başlatıldığında, sıkça boş yollara veya park hâlindeki durağan araçlara denk gelen kör tek bir zaman damgası seçmek yerine, klip boyunca eşit aralıklı $N_{\mathrm{cand}}=10$ kare örneklenir ve aday tespitler kırpılmamış görünürlük, orta kare piksel genişliği ve kareler arası hareket enerjisine göre puanlanır. En yüksek puanlı hareketli hedef karesinin üzerine $0$--$1000$ normalize edilmiş bir koordinat cetveli (ve ön-tespit edilmiş hedef kutusu) çizilir; bu kare, işaretsiz ikincil bir zamansal kareyle (ve hedef kare genişliğinin $\%38$'inden küçükse $2.8\times$ yakın plan kırpıntıyla) birlikte yerel olarak barındırılan bir VLM'ye (\texttt{qwen3.8:27b}, INT4~\cite{bai2025qwen25vl}) tek bir deterministik ($\mathrm{temperature}=0$, \texttt{think=false}) sorgu olarak gönderilir. Model; santimetre ölçekli yapılandırılmış görsel çapalar $\{(b_{a,i}, d_{a,i}, \sigma_{a,i}, \mathrm{rel}_i)\}$, hedef segment ve oran tahminleri ile açık optik ipuçları (ufuk yüksekliği, düz çizgi eğriliği, lens bozulma sınıfı) döndürür:
+    \begin{equation}
+        \hat{\Theta}_{\mathrm{VLM}} = \bigl(\hat{W}_{\mathrm{prior}},\; \widehat{\mathrm{HFOV}},\; \hat{h}_{\mathrm{cam}},\; \hat{\theta}_{\mathrm{pitch}},\; \hat{c}_{\mathrm{conf}}\bigr) = \textsc{AutoScale}\!\bigl(f_{\mathrm{VLM}}(\mathcal{I}_0, c)\bigr).
+        \label{eq:vlm}
+    \end{equation}
+    Saf Rust tabanlı \textsc{AutoScale} çözücümüzde, \texttt{same\_plane} (aynı düzlem) etiketli her çapa önce yer düzlemi perspektif geometrisine göre doğrulanır (aşağı eğimli kameralarda hedef tabanının $>180/1000$ üzerinde kalan çapalar yanlış aynı-düzlem referansları yerine \texttt{farther} üst sınırları olarak yeniden sınıflandırılır). En-boy oranını koruyan piksel genişlikleri, her geçerli çapayı ima edilen bir hedef genişliğine $\hat{W}_{i} = d_{a,i}\,(p_{\mathrm{target}} / p_{a,i})$ dönüştürür; bu değerler, tüm araçları tek bir sabite çökertmek yerine kompakt, sedan, SUV ve kamyonet segmentlerinde aynalar dâhil genişlikleri koruyan segment-duyarlı anlamsal ön-bilgiyle çarpımsal log-ölçek uzayında ($\ell = \ln W$) $\chi^2$-kapılı ters-varyans füzyonuyla birleştirilir. Optik sınıf/bozulma tutarlılık kontrolleri ve kapsayıcı üstveri yoklamaları $\widehat{\mathrm{HFOV}}$ değerini korurken, boş yol klipleri güvenli biçimde genel araç sınıfı ön-bilgisine geri döner. Hat boyunca $\hat{\Theta}_{\mathrm{VLM}}$, kalibre edilmiş bir ölçüm yerine açıkça \emph{varsayılan ön-bilgi} (\texttt{Assumed}) olarak işaretlenir.
+    \item \textbf{Aşama 2 ($t>0$, Deterministik Saf Rust Gerçek Zamanlı Döngü):} Sonraki tüm kareler VLM'yi tamamen atlayarak derlenmiş Rust motorundan akar (\textsc{YOLO26s} $\to$ \textsc{SORT Çoklu Nesne Takipçisi} $\to$ \textsc{CPE} $\to$ \textsc{Çift Derinlik $\chi^2$} $\to$ \textsc{Kalman} $\to$ \textsc{UniversalPhysicsNRC} $\to$ \textsc{Ret Kapısı}).
+\end{itemize}
+
+\paragraph{Saf Rust \textsc{GeoCalib} Perspektif Alanı Kalibrasyonu ve Kapalı Form \textsc{MotionVP} Odak Kurtarma.}
+Kamera yönelimini ve odak geometrisini hedef semantiğinden bağımsız olarak (otomobiller, motosikletler, yayalar, robotlar veya masaüstü nesneleri için eşit derecede geçerli biçimde) temellendirmek amacıyla Aşama~1, arka planı temizlenmiş anahtar kareler (piksel bazlı zamansal medyan veya tespitçi doğrulamalı boş kareler) üzerinde \textsc{GeoCalib}'in~\cite{veicht2024geocalib} saf Rust \texttt{tract\_onnx} uygulamasını çalıştırarak yoğun piksel başına yukarı-vektör ($\mathbf{u}$) ve ışın-enlem ($\lambda$) perspektif alanlarını güven haritalarıyla birlikte tahmin eder. Yerel 3 parametreli bir Huber Levenberg--Marquardt çözücüsü ($\delta_{\mathrm{Huber}}=0.01$, 30 yineleme, $<5\,\text{ms}$), harici C++ kütüphaneleri olmadan $(\mathrm{roll}, \theta_{\mathrm{pitch}}, \ln f)$ değerlerini optimize eder. İğne deliği \textsc{GeoCalib} ağırlıkları fıçı bozulmalı (barrel-distorted) konut CCTV kameralarında $\mathrm{HFOV}$ değerini olduğundan düşük tahmin edebildiğinden, açık bir optik kapı uygularız: dikey güven $\%0.8$'i aştığında yerçekimi eğimi $\theta_{\mathrm{pitch}}$ ve yatma (roll) evrensel olarak birleştirilirken, \textsc{GeoCalib} $\mathrm{HFOV}$ yalnızca doğrusal sahnelerde (\texttt{lens\_distortion=none}, geniş fıçı/balıkgözü CCTV hariç) birleştirilir. Ayrıca, çok şeritli yollarda veya yanal olarak ayrılmış $M \ge 3$ doğrusal yörüngenin ($\Delta\bar{u} \ge 0.16 I_w$) görüntü merkezinin üzerinde bir hareket kaçış noktasına $(v_x, v_y)$ temiz biçimde yakınsadığı herhangi bir sahnede (Huber-IRLS PCA doğru kesişimiyle), yatması düzeltilmiş ufuk yüksekliği gerçek etiketler olmadan odak uzaklığını ve öz-tutarlı montaj yüksekliğini kapalı formda doğrudan kurtarır:
+\begin{align}
+    f_{\mathrm{VP}} &= \frac{c_y - v_{y,\mathrm{derot}}}{\tan(\theta_{\mathrm{pitch}})}, \qquad
+    \widehat{\mathrm{HFOV}}_{\mathrm{VP}} = 2\arctan\!\left(\frac{I_w}{2 f_{\mathrm{VP}}}\right), \notag \\
+    \hat{h}_{\mathrm{cam}} &= \mathrm{median}_k\!\left[ Z_{\mathrm{pin},k}\tan\!\bigl(\theta_{\mathrm{pitch}} + \alpha_{v,k}\bigr) \right],
+    \label{eq:motion_vp}
+\end{align}
+burada $\alpha_{v,k} = \arctan((v_{c,k}-c_y)/f_{\mathrm{VP}})$'dir (yatay zemin izdüşümüyle uyumlu küçük-açı tanjant yükseklik yaklaşımı $Z_{\mathrm{pin},k}\tan(\theta_{\mathrm{pitch}}+\alpha_{v,k})$ kullanılırken, Denklem~\eqref{eq:roll_raycast}'teki kesin ışın-düzlem kesişimi tam $\cos\alpha_{v,k}$ çarpanını korur). Bu mekanizma, tek kareli bir VLM'nin yakınlaştırılmış trafik köprülerini ($\sim 38^\circ$) geniş açılı konut CCTV'leriyle ($\sim 95^\circ$) karıştırdığı telefoto üstten görünüm hata modunu kapatır.
+
+\paragraph{Monoküler Ölçek Belirsizliği Duyarlılık Ayrıştırması.}
+$f_x = \frac{I_w}{2}\cot(\mathrm{HFOV}/2)$ yatay odak uzaklığı (piksel), $W$ hedefin fiziksel genişliği ve $b_w$ sınırlayıcı kutu piksel genişliği olmak üzere $Z_{\mathrm{pin}} = f_x W / b_w$ iğne deliği projeksiyonu altında, ön-bilgisiz bir başlatmada kurtarılan 3B hızın $v$, $(\Delta W, \Delta \mathrm{HFOV})$ hatalarına birinci dereceden göreli duyarlılığı şu bağıntıyı sağlar:
+\begin{equation}
+    \frac{\Delta v}{v} \approx \frac{\Delta Z}{Z} = \frac{\Delta W}{W} - \frac{\Delta \mathrm{HFOV}}{\sin(\mathrm{HFOV})},
+    \label{eq:scale_sensitivity}
+\end{equation}
+burada $\mathrm{HFOV}$ radyan cinsindendir. Denklem~\eqref{eq:scale_sensitivity} doğrudan test edilebilir bir öngörü üretir: binek araçlar boyunca ($W \in [1.96, 2.12]\,\text{m}$, standart sapma $\approx \%2.2$), hedef genişliği ön-bilgi hatası küçük bir varyans ($\le \%2$) katarken, $65^\circ$ civarında tek kareli bir VLM'nin $\mathrm{HFOV}$ tahminindeki $\pm 6^\circ$ ($\pm 0.105\,\text{rad}$) sapma kaçınılmaz olarak $\approx \mp \%11.6$ orantılı ölçek yanlılığı oluşturur. Bölüm~\ref{sec:results_vs13}, bu kesin ayrıştırmayı tüm 400 \textsc{VS13} videosu üzerinde deneysel olarak doğrulamaktadır.
+
+\subsection{$Z^2$-Duyarlı Temas Noktası Tahmini, Yatma Düzeltmesi ve Kapalı Form Ufuk Öz-Kalibrasyonu}\label{sec:cpe_sgpe}
+
+Yer düzlemi ışın kesişimi, hedefin yer temas pikselinden $(u_c, v_c)$ geçen kamera ışınını yol düzlemiyle kesiştirir. 2B sınırlayıcı kutunun yalnızca alt-orta noktasını kullanmak perspektif taşması ve örtüşme titremesinden etkilenir. Tespit edilen her hedef için, doğrudan sınırlayıcı kutu içindeki ham görüntü kırpıntısından 12 boyutlu bir öznitelik vektörü $\mathbf{f}_{\mathrm{cpe}} \in \mathbb{R}^{12}$ çıkarıyoruz (normalize kutu geometrisi, renk histogramı ön plan maskesi ağırlık merkezi, ikinci moment elips eksenleri, maske kalitesi, zemin rengi olasılığı, örtüşme oranı ve tespitçi güveni). Hafif bir ONNX MLP (\textsc{CPE v2}, gömülü Z-skoru normalizasyonu ve güvenli-kapalı üstveri sözleşmesiyle $303.6\,\text{KB}$; ayrıca $16.0\,\text{KB}$ mikro sürüm), sınırlayıcı kutu yüksekliği $b_h$ ile orantılı olarak ölçeklenen \emph{kutu-yüksekliğine normalize} kaymaları $(\Delta\hat{u}, \Delta\hat{v})$ ve log-belirsizlikleri $(\log\hat{\sigma}_u, \log\hat{\sigma}_v)$ tahmin eder:
+\begin{equation}
+    (u_c, v_c, \sigma_v) = \Bigl(x_b + \tfrac{1}{2}b_w + b_h\,\Delta\hat{u}(\mathbf{f}_{\mathrm{cpe}}),\; y_b + b_h + b_h\,\Delta\hat{v}(\mathbf{f}_{\mathrm{cpe}}),\; b_h\exp\!\bigl(\mathrm{clamp}(\log\hat{\sigma}_v, -8, 3)\bigr)\Bigr).
+    \label{eq:cpe}
+\end{equation}
+Kayma ve belirsizlikleri $b_h$'nin katları biçiminde ifade etmek, \textsc{CPE v2}'yi kamera mesafeleri boyunca ($0.65\,\text{m}$'den $100\,\text{m}$'ye) doğal olarak ölçekten bağımsız kılar. Önceki yalnızca öz-denetimli \textsc{CPE\_V1} ($18{,}404$ \textsc{VS13}/\textsc{ForeSpeed} karesi) sürümümüzün aksine \textsc{CPE v2}, kinematik öz-denetimi (\textsc{VS13}/\textsc{ForeSpeed}) \textsc{BrnoCompSpeed}'in \cpeVtwoBrnoRows{} 3B lazer-kapılı kinematik yörüngesiyle ($0.08\,\text{m}$ ortanca çoklu-kapı çapa tutarlılığı) birleştiren \emph{hibrit denetim} altında toplam \cpeVtwoTotalRows{} karede eğitilmiştir; görülmemiş otoyol kameralarında \%\cpeVtwoBrnoZErr{} ortanca derinlik hatasına (uzak menzilde $Z>30\,\text{m}$ \%\cpeVtwoBrnoFarZErr{}) ulaşırken \textsc{ForeSpeed} ortanca derinlik hatasını $\%5.00$'ten \%\cpeVtwoFsZErr{}'e ve \textsc{BrnoCompSpeed} ham otoyol fizik MAE'sini $\%13.7$ ($10.61 \to \brnoCpeTwoRawMae\,\text{km/sa}$) düşürür.
+
+Zemin eğimi $\theta_{\mathrm{pitch}}$ \texttt{Assumed} olarak işaretlendiğinde (\texttt{zero-prior-vlm}, \texttt{class-prior} ve \texttt{calibrated-cam} katmanlarında olduğu gibi), Öz-Denetimli Yer Düzlemi Tahmincimiz (\textsc{SGPE v1+v2}) yavaş yinelemeli doğrusal olmayan optimizasyon yerine $O(N)$ kapalı form ufuk kestiricisi ($35\,\mu\text{s/kare}$) kullanır. Önce \textsc{SGPE v1} ($14\to 3$, $36.3\,\text{KB}$) her kırpılmamış yörünge noktasını kalite $q_k$ ve dikey belirsizlik $\sigma_{v,k}$ ile puanlayarak $(v_{c,k}-c_y)/f_y$ değerinin $h_{\mathrm{cam}}/Z_{\mathrm{pin},k}$ üzerine Huber-IRLS doğrusal uyumundan $R^2$ belirtme katsayısını elde eder. Ardından medyan kapalı form trigonometrik eğim, \textsc{SGPE v2} ($7\to 2$, $14.3\,\text{KB}$) tarafından sınırlı $\pm 0.15^\circ$ güven bölgesi içinde rafine edilir:
+\begin{equation}
+    \tilde{\theta}_{\mathrm{pitch}} = \mathrm{median}_k\!\left[\arctan\!\left(\frac{h_{\mathrm{cam}}}{Z_{\mathrm{pin},k}}\right) - \arctan\!\left(\frac{v_{c,k}-c_y}{f_y}\right)\right], \qquad
+    \hat{\theta}_{\mathrm{pitch}} = \mathrm{clamp}\!\bigl(f_{\mathrm{SGPE2}}(\mathbf{g}),\; \tilde{\theta}_{\mathrm{pitch}} \pm 0.15^\circ\bigr),
+    \label{eq:sgpe}
+\end{equation}
+ve yer düzlemi yalnızca $R^2$ ile ortalama kalite $\bar{q}$ kesin güvenli-kapalı kapıları geçtiğinde kilitlenir. Sıfırdan farklı kamera yatmasına $\phi_{\mathrm{roll}}$ sahip eğik üstten köprülerde (örn.\ \textsc{BrnoCompSpeed}'de $-4.4^\circ$ ile $+3.7^\circ$ arası veya \textsc{GeoCalib} tahminleri), temas pikselleri kesin ışın-düzlem kesişimi ve nesne-merkezi kayma telafisinden ($R = W/2$) önce optik merkez etrafında ters döndürülür (derotation):
+\begin{equation}
+    \begin{bmatrix} u' - c_x \\ v' - c_y \end{bmatrix} = \mathbf{R}(-\phi_{\mathrm{roll}}) \begin{bmatrix} u_c - c_x \\ v_c - c_y \end{bmatrix}, \qquad
+    Z_{\mathrm{gnd}} = \frac{f_y\, h_{\mathrm{cam}}}{(v' - c_y)\cos\theta_{\mathrm{pitch}} + f_y\sin\theta_{\mathrm{pitch}}} - R\sin\theta_{\mathrm{pitch}},
+    \label{eq:roll_raycast}
+\end{equation}
+payda $(v'-c_y)\cos\theta_{\mathrm{pitch}} + f_y\sin\theta_{\mathrm{pitch}} \le 10^{-6}$ olduğunda (ufuk hizası veya üstündeki ışınlar) güvenli-kapalı olarak reddedilir.
+
+\subsection{Çift Derinlik $\chi^2$ Tutarlılık Kapısı ve Uyarlamalı-$R$ 3B Kalman Filtresi}\label{sec:dual_depth}
+
+Her $k$ karesinde fiziksel olarak bağımsız iki derinlik gözlemi hesaplanır:
+\begin{equation}
+    Z_{\mathrm{pin}} = \frac{f_x \bar{W}_{\mathrm{eff}}}{w_{\mathrm{eff}}}, \qquad
+    \sigma_{Z,\mathrm{pin}} = \frac{Z_{\mathrm{pin}}^2}{f_x \bar{W}_{\mathrm{eff}}}\,\sigma_{b_w} \;\propto\; Z^2,
+    \label{eq:z_pinhole}
+\end{equation}
+burada araçlar ($W \ge 0.5\,\text{m}$) için $640\times 640$ YOLO letterbox alıcı-alan kenar payı $w_{\mathrm{eff}} = \max\!\bigl(b_w - 2.8(I_w/1920),\; 0.82\,b_w\bigr)$ ile telafi edilerek uzak alan derinlik sıkışması ($Z > 30\,\text{m}$) önlenir ve \texttt{Assumed} olarak işaretlenmiş araç genişliği ön-bilgileri ($0.5 \le W < 3.0\,\text{m}$) için \emph{iz boyunca sabit, sapma açısına dayanıklı görünür genişlik} tanımlanır:
+\begin{equation}
+    \bar{W}_{\mathrm{eff}} = W \cdot \mathrm{clamp}\!\left(\frac{\overline{\mathrm{AR}}}{r_0},\; 1.0,\; \rho_{\max}\right), \qquad \overline{\mathrm{AR}} = \mathrm{median}_t\!\left(\frac{b_{w,t}}{b_{h,t}}\right),
+    \label{eq:yaw_width}
+\end{equation}
+burada nominal ön görünüm en-boy oranı $r_0 = 1.45$ ($W/H$) ve binek araç uzunluk-genişlik tavanı $\rho_{\max} = 2.35$ ($L/W$)'tir. $\bar{W}_{\mathrm{eff}}$ değerini kırpılmamış tespitlerden iz başına bir kez hesaplamak $\dot{\bar{W}}_{\mathrm{eff}} \equiv 0$ olmasını garanti eder; böylece kare bazlı en-boy değişimlerinin $dZ/dt$ içine yapay radyal hız kayması ($\dot{W}/W$) enjekte etmesi önlenirken, hem \textsc{SGPE} hem de Kalman takibinden önce yan ve eğik CCTV bakış açıları telafi edilir. Küçük küresel hedeflere ($W < 0.5\,\text{m}$) ve \texttt{Measured} kâhin genişliklerine dokunulmaz. $Z_{\mathrm{pin}}$ yanında, yatması düzeltilmiş yer-ışın kesişimi $Z_{\mathrm{gnd}}$~\eqref{eq:roll_raycast} Jakobiyen-yayılmış dikey belirsizlik $\sigma_{Z,\mathrm{gnd}} = |\partial Z_{\mathrm{gnd}}/\partial v'|\,\sigma_v$ üretir. Bir araç görüntü kenarlarına girdiğinde veya çıktığında (\texttt{is\_clipped}) sınırlayıcı kutu genişliği çöktüğünden, zemin-keskinliği modülasyonlu bir $\chi^2$ füzyon kapısı~\cite{barshalom2001estimation} uyguluyoruz:
+\begin{equation}
+    \chi^2 = \frac{(Z_{\mathrm{pin}} - Z_{\mathrm{gnd}})^2}{\sigma_{\mathrm{pin,test}}^2 + \sigma_{Z,\mathrm{gnd}}^2}, \qquad
+    \sigma_{\mathrm{pin,test}} = \max\!\Bigl(\sigma_{Z,\mathrm{pin}},\; \tau_{\mathrm{shape}} Z_{\mathrm{pin}} \bigl[1 - \mathrm{clamp}\!\bigl(\tfrac{\sigma_{Z,\mathrm{gnd}}}{0.05\,Z_{\mathrm{gnd}}}, 0, 1\bigr)\bigr]\Bigr),
+    \label{eq:chi2}
+\end{equation}
+burada $\tau_{\mathrm{shape}} = 0.045$ ($3\sigma = \%13.5$) ölçekten bağımsız şekil toleransıdır; ek olarak $\sigma_{Z,\mathrm{gnd}} > 0.5 Z_{\mathrm{gnd}}$, $Z_{\mathrm{gnd}} > 150\,\text{m}$ veya göreli fark $> \%50$ olduğunda yer kilidini reddeden açık bir ufuk-bozunumu koruyucusu uygulanır (ufka yakın şişmiş paydaların sahte $\chi^2 \approx 0$ kilitleri üretmesini önler). Kutu kırpılmamışsa ve $\chi^2 \le \chi^2_{\mathrm{crit}} = 9.0$ ise, ters-varyans füzyonu $w_i = \sigma_{Z,i}^{-2}$ ile $Z_k = \frac{w_p Z_{\mathrm{pin}} + w_g Z_{\mathrm{gnd}}}{w_p + w_g}$ ve $\sigma_{Z,k} = (w_p + w_g)^{-1/2}$ verir. Yanal veya üst kenar kırpılması oluştuğunda kapı doğrudan saf yer-ışın derinliğine $Z_{\mathrm{gnd}}$ geçer (yer düzlemi yoksa güvenli-kapalı kalır). \emph{Alt kenar} kırpılması ($y_b + b_h \ge I_h - 3\,\text{px}$) gerçekleştiğinde ise gerçek yer temas noktası görüntü sensörünün altında kalır ve $v_c \approx I_h$ sıkıştırması sahte durağan bir derinlik üretir; bu nedenle alt-kırpılmış kutularda $Z_{\mathrm{gnd}}$'yi reddediyor ve kenar girişi sonrasındaki ilk kırpılmamış gözlemde Kalman hız kovaryansını sıfırlayarak üstten trafik görünümlerindeki kenar-girişi hızlanma gecikmesini ortadan kaldırıyoruz.
+
+Elde edilen 3B koordinatlar $\mathbf{p}_k = [X_k, Y_k, Z_k]^\top$, $Z^2$ ile doğal olarak ölçeklenen uyarlamalı ölçüm kovaryansına $\mathbf{R}_k = \mathrm{diag}(\sigma_{X,k}^2, \sigma_{Y,k}^2, \sigma_{Z,k}^2)$ sahip ayrıştırılmış bir 3B sabit-hızlı Kalman filtresini~\cite{kalman1960new} sürer; bu filtre, ultra düşük hızlı sürekli hareketi ($5\,\text{mm/s}$) korurken durağan kaymayı önleyen ölçek-uyarlamalı bir Sıfır Hız Güncellemesi (ZUPT) ölü bölgesiyle birleştirilmiştir.
+
+\subsection{Ölçekten Bağımsız Çarpımsal Sinirsel Artık Kalibrasyonu}\label{sec:nrc}
+
+Ham Kalman 3B hızı $v_{\mathrm{raw}} = \|\hat{\mathbf{v}}_k\|_2$; perspektif kısalması, kamera yakınında sınırlayıcı kutu genişlemesi, tespit titremesi ve ayrık piksel nicemlemesinden kaynaklanan sistematik, doğrusal olmayan geometrik yanlılıklar barındırır. $5\,\text{mm/s}$ masaüstü raylarından $144\,\text{km/sa}$ çok şeritli otoyollara kadar (neredeyse beş büyüklük mertebesi) tüm aralıkta çalışabilmek için \textsc{UniversalPhysicsNRC}'yi boyutsuz çarpımsal log-hız uzayında formüle ediyoruz:
+\begin{equation}
+    v_{\mathrm{nrc}} = v_{\mathrm{raw}} \exp\!\bigl(\hat{s}(\Pi_k)\bigr) \;\Longleftrightarrow\; \Delta \hat{v}_k = v_{\mathrm{raw}}\Bigl(\exp\!\bigl(\hat{s}(\Pi_k)\bigr) - 1\Bigr),
+    \label{eq:mult_nrc}
+\end{equation}
+burada $\hat{s}(\Pi_k) = s_{\max}\tanh\!\bigl(\tilde{s}(\Pi_k)/s_{\max}\bigr)$ ($s_{\max}=1.65$), 14 ham takipçi gözleminden \emph{ONNX grafiği içinde} hesaplanan 24 boyutlu ölçekten bağımsız bir fizik vektöründen $\Pi_k \in \mathbb{R}^{24}$ düzenlileştirilmiş 3 bloklu bir Pre-LayerNorm Artık MLP ($d=\nrcHiddenDim$, GELU aktivasyonları, $\nrcFullKb\,\text{KB}$ ONNX; AdamW ağırlık azaltımı $5\times 10^{-3}$, araç silueti ezberlemesini önlemek için eğitim sırasında $\%2$ sınırlayıcı kutu titremesi ve hafif fizik-çapalı daraltma $\lambda_s = 0.003$ ile eğitilmiş; ayrıca gömülü öznitelik grafiği dâhil kompakt $d=32$, 2 bloklu $\nrcMicroKb\,\text{KB}$ \textsc{Micro-ResMLP} sürümü) tarafından tahmin edilir:
+\begin{enumerate}
+    \item \emph{Kinematik ve Ölçek (6)}: $|X|/Z$, $\log Z$, $\log v_{\mathrm{raw}}$, $\log(Z b_w)$, $\log(v_{\mathrm{raw}} / (Z b_w))$, $\log(v_{\mathrm{raw}} Z)$.
+    \item \emph{Kalman Belirsizliği ve Yenilik (5)}: $\sigma_Z/Z$, $\log(\sigma_Z/Z)$, $\log(\nu_k/Z)$, $\nu_k/(v_{\mathrm{raw}}\Delta t)$, $\sigma_Z/(v_{\mathrm{raw}}\Delta t)$.
+    \item \emph{Optik Akış ve Tempo (4)}: $\log(\|\dot{\mathbf{u}}\|\Delta t)$, $|\dot{u}|/\|\dot{\mathbf{u}}\|$, $\dot{v}/\|\dot{\mathbf{u}}\|$, $\log \Delta t$.
+    \item \emph{Kutu Geometrisi ve Perspektif (5)}: $b_w/I_w$, $b_h/I_h$, $b_h/b_w$, $b_w/b_h$, $v_c/I_h$.
+    \item \emph{İz Kalitesi ve Yakınsama (4)}: $c_{\mathrm{yolo}}$, $|\Delta \psi|/180^\circ$, $\text{age}/25$, $\text{age}^{-1/2}$.
+\end{enumerate}
+
+\paragraph{Matematiksel Garantiler.}
+Denklem~\eqref{eq:mult_nrc}, toplamsal ağlarda bulunmayan üç yapısal değişmezi garanti eder:
+\begin{enumerate}
+    \item \emph{Kesin pozitiflik ve tam sıfır-hız sabit noktası:} Herhangi bir sonlu $\hat{s}$ için $v_{\mathrm{raw}} > 0 \implies v_{\mathrm{nrc}} > 0$ ve $v_{\mathrm{raw}} = 0 \implies \Delta \hat{v} = 0$ özdeş olarak sağlanır.
+    \item \emph{Ölçekten bağımsız optimizasyon:} $s_k^\star = \log(v_{\mathrm{real}} / v_{\mathrm{raw}})$ üzerinde güven kalibrasyonu, sentetik birim çapalaması ve gerçek-örnek artık daraltmasıyla birlikte Huber (Smooth-$L_1$, $\beta=0.025$) + $L_1$ kaybı~\cite{huber1964robust} ile eğitim,
+    \begin{equation}
+        \mathcal{L} = \mathbb{E}\Bigl[w_k\bigl(\ell_\beta(\hat{s}_k - s_k^\star) + \lambda_1|\hat{s}_k - s_k^\star|\bigr)\Bigr] + \lambda_c \mathcal{L}_{\mathrm{conf}} + \lambda_p \mathbb{E}_{\mathrm{prior}}\bigl[\hat{s}^2\bigr] + \lambda_s \mathbb{E}_{\mathrm{real}}\bigl[\hat{s}^2\bigr],
+        \label{eq:nrc_loss}
+    \end{equation}
+    burada $\mathcal{L}_{\mathrm{conf}} = \mathbb{E}_{\mathrm{real}}\bigl[w_k\bigl(\sigma(\log(w_{\mathrm{nrc},k}+10^{-3})-2) - \exp(-|\hat{s}_k - s_k^\star|/0.04)\bigr)^2\bigr]$ ve $(\lambda_1, \lambda_c, \lambda_p, \lambda_s) = (0.35, 0.015, 0.25, 0.003)$'tür; bu formülasyon $5\,\text{mm/s}$ hızdaki $\%1$'lik göreli hız hatasının $144\,\text{km/sa}$ hızdaki $\%1$'lik hatayla birebir aynı gradyan büyüklüğünü üretmesini sağlar.
+    \item \emph{Temiz-fizik birim (identity) ön-bilgisi:} $\lambda_p \mathbb{E}_{\mathrm{prior}}[\hat{s}^2]$ terimi, $Z \in [0.10, 45]\,\text{m}$ ve $v \in [3\,\text{mm/s}, 35\,\text{m/s}]$ aralığındaki sentetik düşük belirsizlikli yörüngeleri $\hat{s} \approx 0$ değerine çapalayıp gözlemlenmemiş ara ölçeklerde (örn.\ masaüstü $140\,\text{mm/s}$) alan dışı halüsinasyonu önler.
+\end{enumerate}
+
+Ağ eşzamanlı olarak kalibreli bir kare güven ağırlığı $w_{\mathrm{nrc},k} = w_{\mathrm{phys},k} \cdot \bigl(0.25 + 1.50\,\sigma(w_{\mathrm{logit},k})\bigr)$ üretir; burada $w_{\mathrm{phys},k} \propto \mathrm{age}_k / (\sigma_Z/Z + 0.02)$'dir. Video düzeyindeki hız, geçerli karelerin ağırlıklı medyanı ile birleştirilir.
+
+\subsection{Seçici Belirsizlik Tahmini ve Ret Kapısı}\label{sec:rejection}
+
+Seçici tahmin kuramını~\cite{geifman2017selective} izleyerek her iz, normal dağılımla tutarlı Medyan Mutlak Sapma (MAD) aracılığıyla dayanıklı bir hız belirsizliği tahmini,
+\begin{equation}
+    \hat{\sigma}_v = \frac{1.4826 \cdot \mathrm{MAD}(\{v_{\mathrm{nrc},k}\})}{\sqrt{N_{\mathrm{valid}}}},
+    \label{eq:mad_unc}
+\end{equation}
+ve yörünge desteğini, ortalama tespitçi güvenini $\bar{c}_{\mathrm{yolo}}$ ve $\chi^2$ yer tutarlılığı oranını $r_{\mathrm{gnd}}$ birleştiren bileşik bir iz güven skoru $C \in [0, 1]$ üretir:
+\begin{equation}
+    C = 0.45\min\!\left(\frac{N_{\mathrm{valid}}}{8}, 1\right) + 0.35\,\bar{c}_{\mathrm{yolo}} + 0.20\,r_{\mathrm{gnd}}.
+    \label{eq:conf_score}
+\end{equation}
+Güvenli-kapalı ölçütleri ihlal eden izler ($N_{\mathrm{det}} < 3$, $\hat{\sigma}_v / \hat{v} > 0.35$ veya $C < 0.30$) çekimserlik için işaretlenirken, sürekli kalite skorunun $S = C / (1 + 100\,\hat{\sigma}_v / (15\,\hat{v}))$ taranması tam Risk-Kapsama eğrisini çizer (Bölüm~\ref{sec:results_rc}).
+
+\subsection{Saf Rust Çoklu Nesne Takibi ve Sıfır Bağımlılıklı Gerçek Zamanlı Motor}\label{sec:rust}
+
+Tüm Aşama~2 çalışma zamanı, \texttt{tract\_onnx} (sıfır C++ veya CUDA çalışma zamanı bağımlılığına sahip saf Rust ONNX çıkarımı) ve \texttt{rayon} veri-paralel yürütmesi kullanılarak Rust dilinde geliştirilmiştir. Yoğun çok şeritli ve çok sınıflı sahneler için; sabit-hızlı 2B sınırlayıcı kutu tahmini, kaba sınıf gruplarına göre ayrılmış IoU + normalize merkez mesafesi açgözlü eşleştirmesi (otomobiller, iki tekerlekliler, yayalar ve özel nesneler arasında kimlik karışmasını önleyen), park hâlindeki/durağan araçları bastıran 2B yer değiştirme kapısı, evrensel sınıf-duyarlı fiziksel genişlik ön-bilgileri (otomobiller, kamyonetler, otobüsler, motosikletler $600\,\text{mm}$, bisikletler $550\,\text{mm}$, yayalar $500\,\text{mm}$ ve VLM/\textsc{AutoScale} ile ölçeklenmiş keyfi nesneler) ve \texttt{rayon}-paralel iz başına 3B Çift Derinlik + Kalman + \textsc{UniversalPhysicsNRC} çözümlemesi (\utfprSolveMs$\,\text{ms/iz}$) birleştiren yerel bir SORT tarzı yer düzlemi takipçisi~\cite{bewley2016sort} (\texttt{MultiObjectTracker}) geliştirdik. Uzun gözetim kayıtları FFmpeg boruları üzerinden sınırlı 48 karelik RGB yığınları hâlinde kare kare akıtılarak video uzunluğundan bağımsız sabit bellek kullanımı korunur. Model oturumları (\textsc{YOLO26s}, \textsc{GeoCalib}, \textsc{CPE}, \textsc{SGPE}, \textsc{UniversalPhysicsNRC}) süreç başına bir kez iş parçacığı-güvenli \texttt{OnceLock} önbelleklerinde başlatılır; her aşama \texttt{Instant::now()} zamanlayıcıları ve Linux \texttt{/proc/self/status} \texttt{VmHWM} yoklamalarıyla ölçülür.
+
+% ============================================================================
+\section{Deneysel Kurulum ve Sızıntısız Protokol}\label{sec:setup}
+% ============================================================================
+
+\subsection{Kıyaslama Sızıntısının ve Etikete Bağımlı Örnek Seçiminin Ortadan Kaldırılması}
+Yayın düzeyinde bilimsel bütünlüğü sağlamak amacıyla tüm veri setlerinde dört kesin sızıntısızlık kuralını denetliyor ve uyguluyoruz:
+\begin{enumerate}
+    \item \textbf{Gerçek geçiş zaman damgasıyla sıfır kesme:} \textsc{VS13} etiket dosyaları hem hız sabitleyici hızını hem de kameradan tam geçiş zaman damgasını (\texttt{pass\_time\_sec}) içerir. Ne değerlendirme ne de NRC eğitim CSV üretimi \texttt{pass\_time\_sec} alanına erişir; kare seçimi yalnızca gözlemlenebilir geometrik kapıya ($b_w \in [70\,\text{px}, 0.65\,I_w]$, kırpılmamış, durağan olmayan, $\mathrm{age} \ge 4$) dayanır.
+    \item \textbf{Etikete bağımlı sıfır örnek ayıklama:} Her eğitim ve doğrulama karesi yalnızca gözlemlenebilir kinematik ölçütlerle (sonlu değerler, $\sigma_Z/Z \le 0.35$, $\nu_k/Z \le 0.25$, $c_{\mathrm{yolo}} \ge 0.40$, araçlar için $\mathrm{age} \ge 4$ / düzenek için $\ge 6$) filtrelenir; $v_{\mathrm{raw}}$ hiçbir zaman $v_{\mathrm{real}}$ ile karşılaştırılarak örnek elenmez.
+    \item \textbf{Dört katmanlı ön-bilgi protokolü:} Her kıyaslama şu dört katmanı ayırır: (i)~\texttt{zero-prior-vlm} (canlı \texttt{qwen3.8:27b} anahtar kare ön-bilgisi + \textsc{SGPE}), (ii)~\texttt{class-prior} (sabit genel $W=2.06\,\text{m}$, $\mathrm{HFOV}=70^\circ$, $h_{\mathrm{cam}}=1.5\,\text{m}$ + \textsc{SGPE}), (iii)~\texttt{calibrated-cam} (bilinen kamera $\mathrm{HFOV}$ ve $h_{\mathrm{cam}}$, bilinmeyen araç genişliği $W=2.06\,\text{m}$ + \textsc{SGPE}) ve (iv)~\texttt{oracle} (bilinen kamera $\mathrm{HFOV}$ + kesin fabrika araç genişliği, üst sınır referansı).
+    \item \textbf{Kesin fiziksel birim gruplaması, sıfır örneklem-içi değerlendirme ve istatistiksel testler:} Tüm ayrımlar benzersiz fiziksel video (\textsc{VS13}), benzersiz araç modeli (\textsc{VS13} 13 araçlık LOVO), benzersiz fiziksel araç geçişi (\textsc{ForeSpeed} 14 geçiş \texttt{T1P1}--\texttt{T2P8}) veya kamera ailesi (LOCO), tam kayıt oturumu (\textsc{UTFPR} Bir-Videoyu-Dışarıda-Bırak ve günler arası aydınlatma transferi için 5 oturum) ve benzersiz fiziksel düzenek geçişine (doğal ahşap arka plan \texttt{02\_kirpilmis\_crop} tamamen dışarıda tutularak) göre gruplanır. \textsc{UTFPR} üzerinde XML gerçek zaman damgaları ve plaka bölgeleri, çoklu nesne takibi ve hız tahmini tamamlandıktan sonra \emph{kesinlikle sonradan (post-hoc)} okunur (takip veya kalibrasyona sıfır etiket sızıntısı). Tüm tablo ve şekillerde raporlanan \emph{her} NRC doğruluk metriği kesinlikle katman-dışıdır (çalışmanın hiçbir yerinde örneklem-içi kontrol noktası değerlendirmesi yoktur). Video/iz düzeyinde $\%95$ yüzdelik önyükleme (bootstrap) güven aralıkları ($2{,}000$ yeniden örnekleme) ve iki yönlü eşleştirilmiş Wilcoxon işaretli sıra testleri raporlanmaktadır.
+\end{enumerate}
+
+\subsection{Beş Seviyeli Ölçekler Arası Doğrulama Merdiveni ve Donanım}
+
+\paragraph{Seviye 1: Mekatronik ESP32 Lineer Raylı Masaüstü Düzeneği ($5$--$70\,\text{mm/s}$).}
+Bir ESP32 ve TMC2208 step sürücüyle tahrik edilen özel bir T8 kılavuz vidalı lineer ray ($400\,\text{adım/mm}$), üstten bakan 30~FPS bir kamera altında $200$--$600\,\text{mm}$ stroklar boyunca sarı-yeşil küresel bir hedefi hareket ettirir. Öz-kalibrasyon, dama tahtası hedefleri olmadan doğrudan bilinen $70.0\,\text{mm}$ CAD kılavuz çubuğu aralığından optik ölçeği kurtarır. Sabit hız (plato) pencereleri, aygıt yazılımının yamuk hız profilinden ($L, a, v_{\mathrm{cmd}}$) analitik olarak hesaplanır. Üç fiziksel sınırı şeffaf biçimde belirtiyoruz: düzenek açık döngülüdür (döner enkoder yoktur; adım kaybı $73.4\,\text{mm/s}$ üzerinde donanım doyumu olarak ortaya çıkar ve bu bölge eğitim verisi yerine teşhis vaka çalışması olarak ayrılmıştır), görünüm düzlemsel üstten bakıştır ve özel ponpon hedefi üzerinde YOLO yerine hafif bir CIE-LAB tespitçisi kullanılırken aşağı akış Rust kinematiği ve NRC motoru birebir ortaktır.
+
+\paragraph{Seviye 2: Eksiksiz \textsc{VS13} Yol Kıyaslaması ($N=400$, 13 Araç, $30$--$105\,\text{km/sa}$).}
+13 araç modelinin tamamını kapsayan 400 adet etiketli 1080p ($29.97\,\text{FPS}$) yol kenarı GoPro Hero5 Session kaydının tamamı~\cite{djukanovic2022vs13} hiçbir araç elenmeden uçtan uca değerlendirilir.
+
+\paragraph{Seviye 3: Tekilleştirilmiş \textsc{ForeSpeed} Çok Kameralı CCTV ($N=110$, 5 Kamera).}
+Etiketli 372 \textsc{ForeSpeed} klibinden~\cite{iuliani2025forespeed} yinelenen \texttt{.avi}/\texttt{.mp4}, alt akış ve zaman damgalı yeniden kodlamalar çıkarılarak 14 fiziksel geçişin (\texttt{T1P1}--\texttt{T2P8}) tamamını kapsayan Eufy (2K, 15~FPS), Kasa (1080p, 20~FPS), Lorex (1080p, 30~FPS), Ring (360p, 10~FPS) ve Swann (1080p, 15~FPS) üzerinde 110 benzersiz kamera-kanal akışı elde edilir. Kapsayıcı okuma sırasında gerçek dünya adli DVR zaman tabanı tehlikesi keşfettik: iki Swann dışa aktarımı (\texttt{T1P2-Swann-CH07} ve \texttt{T2P1-Swann-CH07}) hatalı bir MPEG-TS başlığı \texttt{r\_frame\_rate = 90000/1} bildirmekte, bu da kare hızı çözümlemesi $[1, 240]\,\text{Hz}$ aralığında doğrulanan kapsayıcı \texttt{avg\_frame\_rate} ($15.01\,\text{FPS}$) değerine öncelik vermediği takdirde $\Delta t^{-1}$'i $6{,}000\times$ şişirip Mach-2 hız sıçramalarına yol açmaktadır. Rust FFmpeg kod çözücümüz bu doğrulamayı deterministik olarak uygular.
+
+\paragraph{Seviye 4: \textsc{UTFPR}/Luvizon Çok Şeritli Şehir İçi Yol Kıyaslaması ($N=\utfprGtTotal{}$ Geçiş, 5 Tam Oturum, $16$--$73\,\text{km/sa}$).}
+Eşzamanlı çoklu nesne takibini, sınıflar arası genellemeyi (otomobiller, kamyonetler, otobüsler ve motosikletler) ve gerçek şehir içi trafikte sert ışık değişimlerini doğrulamak için \textsc{UTFPR} şehir içi yol veri setinden~\cite{luvizon2017video} düzenlenmemiş beş 1080p ($30.15\,\text{FPS}$, toplam $57{,}460$ kare) üstten trafik köprüsü kaydını değerlendiriyoruz: üç kapalı hava oturumu (\texttt{subset01/video01,02,04}) ve iki parlak sert gölgeli oturum (\texttt{subset02a/video01,02}); üç eşzamanlı şeritte \utfprGtTotal{} sertifikalı indüktif döngü radar geçişini (\utfprCarsN{} eşleşen binek/ticari araç ve \utfprMotosN{} motosiklet) kapsamaktadır. Ham Annex-B \texttt{.h264} akışları kapsayıcı zaman damgası içermediğinden (FFmpeg'in varsayılan $25\,\text{FPS}$ kullanıp hızları sistematik olarak $-\%17.1$ saptırmasına neden olur), akış değerlendiricimiz sertifikalı $30.15\,\text{FPS}$ sensör saatini~\cite{luvizon2017video} açıkça zorlar. \texttt{calibrated-cam} katmanı için gerçek kamera iç parametreleri ($\mathrm{HFOV}=38.3^\circ$, $\theta_{\mathrm{pitch}}=27.7^\circ$) doğrudan resmi şerit homografilerinden türetilirken, kamera yüksekliği $h_{\mathrm{cam}}$ Denklem~\eqref{eq:motion_vp} ile otomatik olarak çözülür.
+
+\paragraph{Seviye 5: Eksiksiz \textsc{BrnoCompSpeed} Çok Şeritli Otoyol Kıyaslaması (\brnoSessions{} Oturum, \brnoGtTotal{} Araç, $40.1$--$144.0\,\text{km/sa}$).}
+Farklı kamera montaj açıları, yatma eğimleri ($-4.4^\circ$ ile $+3.7^\circ$ arası), eğik yan görünümler ($48.5^\circ$'ye kadar yatay sapma açılı \texttt{left}/\texttt{center}/\texttt{right} çekimleri) ve yüksek hızlı akışlar ($40.1$--$144.0\,\text{km/sa}$) boyunca çok şeritli otoyol genellemesini zorlamak için \textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} veri setinin \brnoSessions{} tam uzunluklu oturumunun tamamını (\texttt{session0}--\texttt{session6} $\times$ \texttt{left}/\texttt{center}/\texttt{right}, $195\,\text{GB}$ ham video, \brnoGtTotal{} optik-lazer doğrulamalı araç) $12.5\,\text{FPS}$'de, resmi \texttt{video\_mask.png} bölgeleri ve geçerli şerit üyeliği (\texttt{laneDivLines}, \texttt{invalidLanes} hariç) ile $\ge 2$ lazer-kapı ölçüm çizgisi geçişini zorunlu kılan kesin sonradan (post-hoc) bire-bir eşleştirme kullanarak değerlendiriyoruz. Tüm NRC çapraz doğrulama ayrımları kesinlikle tam kamera oturumuna göre gruplanır (\texttt{left}/\texttt{center}/\texttt{right} görünümleri arasında katmanlandırılmış); böylece değerlendirme kamerasından hiçbir araç eğitim sırasında görülmez. Şekil~\ref{fig:qual5}, beş doğrulama seviyesinin tamamından gerçek kamera karelerini ve izlenen yer temas noktalarını göstermektedir.
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig10_qualitative_5level.pdf}
+    \caption{$5\,\text{mm/s}$'den $144\,\text{km/sa}$'e uzanan beş seviyeli ölçekler arası doğrulama merdivenimizin niteliksel özeti: (a)~Seviye~1 canlı Rust HUD ve $\chi^2$ yer kilidili ESP32 lineer ray düzeneği, (b)~Seviye~2 \textsc{VS13} tek geçişli yol kenarı, (c)~Seviye~3 \textsc{ForeSpeed} geniş açılı konut CCTV ($\sim 97^\circ$ HFOV, yan görünüm), (d)~Seviye~4 \textsc{UTFPR} 3 şeritli şehir içi köprü (eşzamanlı otomobil ve motosikletler) ve (e)~Seviye~5 \textsc{BrnoCompSpeed} lazer doğrulamalı \textsc{CPE v2} yer temas noktalı (sarı artı işaretleri) çok şeritli otoyol.}
+    \label{fig:qual5}
+\end{figure*}
+
+\paragraph{Donanım Platformu.}
+Tüm gerçek zamanlı CPU kıyaslamaları sıfır GPU hızlandırmasıyla bir AMD Ryzen~AI~9~HX~370 (12 fiziksel çekirdek / 24 iş parçacığı, $27\,\text{GB}$ RAM, Linux) üzerinde yürütülmektedir. Aşama~1 tek seferlik VLM çıkarımı, bir NVIDIA RTX~5090 ($32\,\text{GB}$) üzerinde \texttt{qwen3.8:27b} (INT4) barındıran yerel ağ sunucusu üzerinden çalışır.
+
+% ============================================================================
+\section{Deneysel Sonuçlar}\label{sec:results}
+% ============================================================================
+
+\subsection{Mekatronik Masaüstü Doğrulama Merdiveni ve Doyum Teşhisi}\label{sec:results_rig}
+
+Şekil~\ref{fig:rig}, ESP32 lineer ray düzeneğindeki mikro ölçekli metrolojik doğrulamayı özetlemektedir. Doymamış sabit hız rejimlerinde ($5.0$--$70.0\,\text{mm/s}$), CAD öz-kalibreli optik metroloji aygıt yazılımı komut hızlarını mat siyah arka planda ($20$--$70\,\text{mm/s}$) \rigBlackMae$\,\text{mm/s}$ MAE (\%\rigBlackMape{} MAPE) ve ultra yavaş $600\,\text{mm}$ strokta ($5.0$ ve $7.5\,\text{mm/s}$) \rigSlowMae$\,\text{mm/s}$ MAE (\%\rigSlowMape{} MAPE) ile takip eder. Kesinlikle dışarıda tutulan doğal ahşap arka planda (\texttt{02\_kirpilmis\_crop}, dokulu ahşap karmaşası altında özdeş fiziksel hareket), ham optik MAE \rigBlackMae{} değerinden \rigWoodRawMae$\,\text{mm/s}$'ye (\%\rigWoodRawMape{} MAPE) yükselirken, ahşap arka plan kareleriyle hiç eğitilmemiş \textsc{UniversalPhysicsNRC} uygulandığında dışarıda tutulan ahşap hatası \rigWoodNrcMae$\,\text{mm/s}$'ye (\%\rigWoodNrcMape{} MAPE) düşmektedir. 14 benzersiz doymamış fiziksel geçiş boyunca 5 katmanlı geçiş gruplu çapraz doğrulamada NRC, düzenek MAE değerini \nrcOofRigRawMae{} seviyesinden \nrcOofRigMae$\,\text{mm/s}$'ye (\%\nrcOofRigMape{} MAPE) indirmektedir.
+
+$\ge 80\,\text{mm/s}$ hız komutlu geçişlerde (Şekil~\ref{fig:rig}a), görüntü sistemi bağımsız olarak bir ESP32 \texttt{AccelStepper} yazılım adım-hızı tavanını ortaya çıkarmıştır: ölçülen optik hız, daha yüksek yazılım komutlarından ($80$--$120\,\text{mm/s}$) bağımsız olarak \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$ düzeyinde temiz biçimde doyuma ulaşarak açık döngü mekatronikte müdahalesiz görsel metrolojinin teşhis değerini kanıtlamıştır.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_rig_validation_ladder.pdf}
+    \caption{Mekatronik masaüstü doğrulama merdiveni. (a)~Optik hız, $5$'ten $70\,\text{mm/s}$'ye ESP32 komutlarını doğrusal olarak takip eder (siyah arka plan \%\rigBlackMape{} MAPE; görülmemiş ahşap arka plan \%\rigWoodRawMape{} ham MAPE) ve $\ge 80\,\text{mm/s}$ komutlarında \rigSatMean$\,\pm\,$\rigSatStd$\,\text{mm/s}$ düzeyinde açık döngü \texttt{AccelStepper} doyumunu teşhis eder. (b)~NRC kalibrasyonu öncesi hız bazlı eşleştirilmiş arka plan alan kayması hatası.}
+    \label{fig:rig}
+\end{figure*}
+
+\subsection{Tam \textsc{VS13} (\texorpdfstring{$N=400$}{N=400}) Dört Katmanlı Ön-Bilgi Ayrıştırması, LOVO ve Güncel Yöntemlerle Karşılaştırma}\label{sec:results_vs13}
+
+Tablo~\ref{tab:vs13_four_tier} ve Şekil~\ref{fig:vs13_4tier}, 13 aracın tamamını kapsayan 400 \textsc{VS13} videosunun tümünde kesinlikle katman-dışı (OOF) değerlendirmeyi sunmaktadır. Her NRC tahmini kesinlikle hedef videoyu (veya LOVO'da hedef araç modelini) hiç görmemiş bir katman modeli tarafından üretilmiştir. Dört temel bulgu öne çıkmaktadır:
+
+\begin{enumerate}
+    \item \textbf{Ölçek belirsizliği teoreminin deneysel doğrulaması ve VLM v1$\to$v2 başlatma ablasyonu:} \texttt{oracle} (\vsOracleRawMae$\,\text{km/sa}$ MAE, \%\vsOracleRawMape{} MAPE) ile \texttt{calibrated-cam} (\vsCalibRawMae$\,\text{km/sa}$, \%\vsCalibRawMape{} MAPE; kesin araç modeli ve fabrika genişliği tamamen gizli) ham fiziği karşılaştırıldığında, tek bir genel sınıf ön-bilgisi ($2.06\,\text{m}$) kullanmanın ham MAE'yi yalnızca $0.40\,\text{km/sa}$ (\%$0.50$ MAPE) artırdığı ve \texttt{oracle} (\vsOracleNrcMae$\,\text{km/sa}$) ile \texttt{calibrated-cam} (\vsCalibNrcMae$\,\text{km/sa}$) arasındaki OOF NRC farkının yalnızca $0.33\,\text{km/sa}$ olduğu görülür. Buna karşılık, kamera $\mathrm{HFOV}$ bilgisini kaldırıp genel \texttt{class-prior} ($70^\circ$ vs.\ gerçek $64.5^\circ$: \vsClassRawMae$\,\text{km/sa}$ ham / \vsClassNrcMae$\,\text{km/sa}$ OOF NRC, $p \vsClassPval$) veya kör tek kareli VLM v1 başlatması (\vsVlmVoneRawMae$\,\text{km/sa}$ ham / \vsVlmVoneNrcMae$\,\text{km/sa}$ OOF NRC, \%\vsVlmVoneMape{} MAPE; $\widehat{\mathrm{HFOV}} = \vsVlmVoneHfovMean^\circ \pm \vsVlmVoneHfovStd^\circ$) kullanmak hatayı $4.0$--$4.6\,\text{km/sa}$ artırır (genişlik varyansından $10\times$'ten fazla büyük), bu da Denklem~\eqref{eq:scale_sensitivity}'i doğrudan doğrular. Tek kareli v1 üzerinde $t=0$ anında $K=5$ çoklu anahtar kare medyanı (parantez içinde $K=9$) odak dağılımını azaltır ($\sigma_{\mathrm{HFOV}}: \vlmKoneHfovStd^\circ \to \vlmKfiveHfovStd^\circ$ [$\vlmKnineHfovStd^\circ$]) ve ham P95 kuyruk hatasını $\%21.9$ düşürür ($\vlmKonePninetyfive \to \vlmKfivePninetyfive\,\text{km/sa}$), ancak sistematik lens-sınıfı yanlılığını gideremez. Aşama~1'i \textbf{Görsel-Çapa VLM v2 + Olasılıksal \textsc{AutoScale}} yapımıza yükseltmek hem odak-sınıfı yanlılığını hem de çapasız genişlik çökmesini eşzamanlı çözer: birebir aynı 400 \textsc{VS13} videosunda \textsc{AutoScale}, kliplerin \%\vsVlmAnchorPct{}'ini görsel/oran çapalarıyla temellendirerek ($\hat{W} = \vlmWidthMean \pm \vsVlmWidthStd\,\text{mm}$, $\widehat{\mathrm{HFOV}} = \vlmHfovMean^\circ \pm \vlmHfovStd^\circ$, $\hat{h}_{\mathrm{cam}} = \vlmHcamMean \pm \vlmHcamStd\,\text{mm}$) ön-bilgisiz ham MAE'yi $\%52.5$ (\vsVlmVoneRawMae{} $\to$ \vsVlmRawMae$\,\text{km/sa}$), OOF NRC MAE'yi $\%60.0$ (\vsVlmVoneNrcMae{} $\to$ \textbf{\vsVlmNrcMae$\,\text{km/sa}$}, medyan \vsVlmNrcMedian$\,\text{km/sa}$, MAPE \%\vsVlmVoneMape{} $\to$ \textbf{\%\vsVlmNrcMape{}}, eşleştirilmiş Wilcoxon $p \vsVlmUpgradePval$), P95 kuyruk hatasını $\%61.1$ (\vsVlmVonePninetyfive{} $\to$ \vsVlmVtwoPninetyfive$\,\text{km/sa}$) ve Aşama~1 gecikmesini $6.2\times$ (\vsVlmVoneLatSec{} $\to$ \vlmLatencyMedianSec$\,\text{sn}$ medyan) azaltır.
+    \item \textbf{Kalibrasyonsuz ve denetimli \textsc{VS13} taban yöntemlerine karşı belirgin kazanımlar:} Kesinlikle ön-bilgisiz VLM v2 + \textsc{AutoScale} modunda dahi (sıfır kamera kalibrasyonu, sıfır araç bilgisi, sıfır \texttt{pass\_time\_sec}), çerçevemiz \vsVlmNrcMae$\,\text{km/sa}$ OOF MAE ve \textbf{\%\vsVlmNrcMape{} OOF MAPE} ($\%95$ GA [\vsVlmCiLo, \vsVlmCiHi]$\,\text{km/sa}$) elde ederek Su ve ark.'nın~\cite{su2026calibrationfree} kalibrasyonsuz anahtar nokta/bükülmüş optik akış yöntemine kıyasla (\textsc{VS13}'te kırpılmamış $\%15.0$ / kırpılmış $\%11.7$ MAE) göreli hatayı $\%76.6$ azaltır, genel \texttt{class-prior}'ı $2.25\times$ geride bırakır ve kamera kalibrasyonu olmadan dahi Cvijeti{\'c} ve ark.'nın~\cite{cvijetic2023yolo1dcnn} denetimli kameraya özgü YOLO+1B-CNN taban yöntemini ($2.76$--$5.79\,\text{km/sa}$) geçer. Kamera $\mathrm{HFOV}$ kalibre edildiğinde (\texttt{calibrated-cam}, araç kimliği hâlâ gizli), kesin katman-dışı 5 katmanlı CV \vsCalibNrcMae$\,\text{km/sa}$ MAE ($\%95$ GA [\vsCalibCiLo, \vsCalibCiHi], medyan \vsCalibNrcMedian$\,\text{km/sa}$, RMSE \vsCalibNrcRmse$\,\text{km/sa}$, MAPE \%\vsCalibNrcMape{}, videoların \%\nrcOofVsPctImproved{}'sinde iyileşme, $p \vsCalibPval$) elde ederek düşük ($30$--$50\,\text{km/sa}$: \vsBinLowMae$\,\text{km/sa}$), orta ($50$--$80\,\text{km/sa}$: \vsBinMidMae$\,\text{km/sa}$) ve yüksek ($80$--$105\,\text{km/sa}$: \vsBinHighMae$\,\text{km/sa}$) hız rejimlerinin tamamında Cvijeti{\'c} ve ark.'nı~\cite{cvijetic2023yolo1dcnn} $2.29\times$ geride bırakır.
+    \item \textbf{Gerçek üst sınır (\texttt{oracle}):} Kesin fabrika araç genişliklerini kesinlikle katman-dışı kâhin modellerine vermek \vsOracleNrcMae$\,\text{km/sa}$ MAE ($\%95$ GA [\vsOracleCiLo, \vsOracleCiHi], medyan \vsOracleNrcMedian$\,\text{km/sa}$, \%\vsOracleNrcMape{} MAPE) üreterek genel genişlikli \texttt{calibrated-cam} katmanını temiz biçimde sınırlar.
+    \item \textbf{Görülmemiş araç genellemesi (13 Araçlık LOVO) ve örtük şekil-genişlik sinyali:} 13 araç modelinin her birini tamamen dışarıda bırakmak \vsLovoNrcMae$\,\text{km/sa}$ MAE (\vsLovoNrcMedian$\,\text{km/sa}$ medyan, \vsLovoNrcRmse$\,\text{km/sa}$ RMSE, \%\vsLovoNrcMape{} MAPE) verir; ham fizik hatasını (\vsLovoRawMae$\,\text{km/sa}$, $p \vsLovoPval$) anlamlı biçimde azaltır ve tamamen görülmemiş araç modellerinde bile Cvijeti{\'c} ve ark.'nı~\cite{cvijetic2023yolo1dcnn} geçer. Video gruplu 5 katmanlı OOF (\nrcOofVsMae$\,\text{km/sa}$) ile 13 araçlık LOVO (\vsLovoNrcMae$\,\text{km/sa}$) karşılaştırması öğretici bir fiziksel mekanizmayı açığa çıkarır: bilinen araç modelleri ayrı eğitim geçişlerinde yer aldığında \emph{Kutu Geometrisi} öznitelikleri ($b_h/b_w, b_w/b_h$) NRC'nin her modelin en-boy-oranından-genişliğe imzasını çıkarmasına ($\approx 0.43\,\text{km/sa}$ kazanç) olanak tanırken, $\%2$'lik kutu-titreme düzenlileştirmemiz görülmemiş kasa tiplerinde aşırı siluet ezberlemesini önler.
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\caption{Tam \textsc{VS13} kıyaslama seti ($N=400$ video, 13 araç, sıfır \texttt{pass\_time\_sec}, sıfır örneklem-içi kontrol noktası) üzerinde yayımlanmış \textsc{VS13} taban yöntemleriyle birlikte kesinlikle katman-dışı, sızıntısız dört katmanlı değerlendirme.}
+\label{tab:vs13_four_tier}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Yöntem / Katman} & \textbf{Kam.} & \textbf{Genişlik} & \textbf{Ham MAE} & \textbf{OOF MAE} & \textbf{\%95 GA} & \textbf{Med.\ AE} & \textbf{MAPE} \\
+ & \textbf{Kalib.} & \textbf{Ön-Bilgi} & (km/sa) & (km/sa) & (km/sa) & (km/sa) & (\%) \\
+\midrule
+Su ve ark.\ (2026) Bükülmüş Akış~\cite{su2026calibrationfree} & Yok & Yok & -- & -- & -- & -- & 15.0 / 11.7$^\dagger$ \\
+Cvijeti{\'c} ve ark.\ (2023) YOLO+1B-CNN~\cite{cvijetic2023yolo1dcnn} & Örtük$^\ddagger$ & Yok & -- & 2.76--5.79 & -- & -- & -- \\
+\midrule
+Bizim — \texttt{zero-prior-vlm} v1 (1-kare) & VLM & VLM & \vsVlmVoneRawMae & \vsVlmVoneNrcMae & -- & \vsVlmVoneNrcMed & \vsVlmVoneMape \\
+Bizim — \texttt{zero-prior-vlm} v2 (+\textsc{AutoScale}) & VLM & Çapa & \vsVlmRawMae & \textbf{\vsVlmNrcMae} & [\vsVlmCiLo, \vsVlmCiHi] & \textbf{\vsVlmNrcMedian} & \textbf{\vsVlmNrcMape} \\
+Bizim — \texttt{class-prior} ($2.06\text{m}, 70^\circ$) & Varsayılan & Genel & \vsClassRawMae & \vsClassNrcMae & [\vsClassCiLo, \vsClassCiHi] & \vsClassNrcMedian & \vsClassNrcMape \\
+Bizim — \texttt{calibrated-cam} (5-Katman OOF) & Bilinen & Genel & \vsCalibRawMae & \textbf{\vsCalibNrcMae} & [\vsCalibCiLo, \vsCalibCiHi] & \textbf{\vsCalibNrcMedian} & \textbf{\vsCalibNrcMape} \\
+Bizim — \texttt{oracle} (5-Katman OOF Üst Sınır) & Bilinen & Fabrika & \vsOracleRawMae & \vsOracleNrcMae & [\vsOracleCiLo, \vsOracleCiHi] & \vsOracleNrcMedian & \vsOracleNrcMape \\
+\midrule
+Bizim — 13-Araç LOVO (Görülmemiş araçlar) & Bilinen & Genel & \vsLovoRawMae & \textbf{\vsLovoNrcMae} & -- & \textbf{\vsLovoNrcMedian} & \textbf{\vsLovoNrcMape} \\
+\bottomrule
+\end{tabular}}
+\par\vspace{3pt}\noindent\footnotesize\raggedright
+$^\dagger$Tam set \%15.0 / \%10 aykırı değer kırpması sonrası \%11.7~\cite{su2026calibrationfree}. $^\ddagger$Sabit VS13 GoPro kamera geometrisi üzerinde uçtan uca eğitilmiştir~\cite{cvijetic2023yolo1dcnn}.
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig3_four_tier_vs13.pdf}
+    \caption{Tam \textsc{VS13} ($N=400$) kesinlikle katman-dışı performansı. (a)~Hedef genişliği varyansını (\texttt{oracle} vs.\ \texttt{calibrated-cam}) monoküler $\mathrm{HFOV}$ belirsizliğinden (\texttt{calibrated-cam} vs.\ \texttt{zero-prior-vlm}/\texttt{class-prior}) ayıran dört katmanlı ön-bilgi ayrıştırması. (b)~13 araç modelinin tamamı boyunca araç bazlı Bir-Aracı-Dışarıda-Bırak (LOVO) genellemesi.}
+    \label{fig:vs13_4tier}
+\end{figure*}
+
+\subsection{Sistem Modülü Ablasyonu, Ölçekler Arası Model Arenası ve Öznitelik Grupları}\label{sec:ablation}
+
+400 \textsc{VS13} videosunun tamamında bit-düzeyinde özdeş \textsc{YOLO26s} tespitleri kullanarak (doğrulanmış tespit önbelleğimiz aracılığıyla), Tablo~\ref{tab:ablation_sys} ve Şekil~\ref{fig:ablation}a her mimari bileşenin marjinal katkısını izole etmektedir. Geometrik ablasyon iki belirgin mekanizmayı ortaya koyar: (i)~\textsc{SGPE} ufuk öz-kalibrasyonu olmadan kalibresiz bir yer düzlemini etkinleştirmek ham MAE'yi hafifçe artırır (\ablPinholeMae{} $\to$ \ablGroundMae$\,\text{km/sa}$), ancak $\chi^2$ tutarlılık kapımız eğimi uyumsuz yer ışınlarının $\%81.8$'ini reddederek (yalnızca \%\ablGroundGndPct{} yer kilidi bırakarak) yıkıcı sapmayı önler; (ii)~\textsc{SGPE}'yi etkinleştirmek 400/400 videonun tamamında ufuk eğimini kilitleyerek çift derinlik $\chi^2$ yer tutarlılığını $3.9\times$ artırır (\%\ablGroundGndPct{}'ten \textbf{\%\ablSgpeGndPct{}}'ye), aynı zamanda kuyruk RMSE'yi düşürür (\ablGroundRmse{} $\to$ \ablSgpeRmse$\,\text{km/sa}$) ve kenar-kırpılma yedeklemesini kararlı kılar; ve (iii)~kesinlikle katman-dışı ölçekten bağımsız artık kalibrasyonu eklemek ana doğruluk sıçramasını sağlar: kompakt $\nrcMicroKb\,\text{KB}$ \textsc{Micro-ResMLP} MAE'yi $\%28.8$ (\ablMicroMae$\,\text{km/sa}$), tam $\nrcFullKb\,\text{KB}$ \textsc{UniversalPhysicsNRC} ise $\%43.1$ (\ablFullMae$\,\text{km/sa}$, RMSE \ablSgpeRmse{} $\to$ \ablFullRmse$\,\text{km/sa}$) azaltır.
+
+\begin{table*}[t]
+\centering
+\caption{Tam \textsc{VS13} üzerinde aşamalı sistem modülü ablasyonu ($N=400$, \texttt{calibrated-cam}, bit-düzeyinde özdeş \textsc{YOLO26s} tespit önbelleği). NRC aşamaları kesinlikle katman-dışı (5 katmanlı video gruplu CV) değerlendirilmiştir.}
+\label{tab:ablation_sys}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Hat Yapılandırması} & \textbf{MAE} & \textbf{Med.\ AE} & \textbf{RMSE} & \textbf{MAPE} & \textbf{$\chi^2$ Yer} \\
+ & (km/sa) & (km/sa) & (km/sa) & (\%) & \textbf{Kilidi (\%)} \\
+\midrule
+Saf İğne Deliği (Yer / CPE / NRC Yok) & \ablPinholeMae & \ablPinholeMedian & \ablPinholeRmse & \ablPinholeMape & \ablPinholeGndPct \\
++ Yer Düzlemi (Kalibresiz eğim, SGPE/CPE yok) & \ablGroundMae & \ablGroundMedian & \ablGroundRmse & \ablGroundMape & \ablGroundGndPct \\
++ $Z^2$-Duyarlı CPE (SGPE / NRC Yok) & \ablCpeMae & \ablCpeMedian & \ablCpeRmse & \ablCpeMape & \ablCpeGndPct \\
++ SGPE Ufuk Öz-Kalibrasyonu (Ham Fizik) & \ablSgpeMae & \ablSgpeMedian & \ablSgpeRmse & \ablSgpeMape & \textbf{\ablSgpeGndPct} \\
++ Micro-ResMLP NRC ($\nrcMicroKb\,\text{KB}$, 5-Katman OOF) & \ablMicroMae & \ablMicroMedian & \ablMicroRmse & \ablMicroMape & \ablMicroGndPct \\
++ UniversalPhysicsNRC ($\nrcFullKb\,\text{KB}$, 5-Katman OOF) & \textbf{\ablFullMae} & \textbf{\ablFullMedian} & \textbf{\ablFullRmse} & \textbf{\ablFullMape} & \textbf{\ablFullGndPct} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+Tablo~\ref{tab:arena} ve Şekil~\ref{fig:ablation}b, \textsc{VS13} ($30$--$105\,\text{km/sa}$), \textsc{BrnoCompSpeed} ($40.1$--$144.0\,\text{km/sa}$, 21 kamera) ve masaüstü lineer ray düzeneği ($5$--$70\,\text{mm/s}$, artı görülmemiş doğal ahşap arka plan testi) üzerinde özdeş sızıntısız 5 katmanlı ayrımlarda yedi artık kalibrasyon yapılandırmasını karşılaştırmaktadır. Sonuçlar ölçekler arası hipotezimizi deneysel olarak kanıtlamaktadır: doğrusal-ikinci dereceden \textsc{Ridge Poly-2} \textsc{VS13} ve Düzeneği bozar (\textsc{VS13}'te \arRidgeVsMae$\,\text{km/sa}$, Düzenekte \%\arRidgeRigMape{}). Daha çarpıcı olarak, doğrudan \emph{Toplamsal Fizik NRC} ($\text{m/s}$ cinsinden $\hat{v} = v_{\mathrm{raw}} + \Delta\hat{v}$) tek yollu \textsc{VS13}'e uyum sağlasa da (\arAddVsMae$\,\text{km/sa}$) \textbf{her iki uçta ağır biçimde bozulur}: \textsc{BrnoCompSpeed}'de \arAddBrnoMae$\,\text{km/sa}$ (\textsc{UniversalPhysicsNRC}'nin \arFullBrnoMae$\,\text{km/sa}$ değerinden $+\%31.3$ daha kötü), Düzenek CV'de \%\arAddRigMape{} MAPE (\%\arFullRigMape{}'den $8.2\times$ daha kötü) ve görülmemiş doğal ahşap arka planda \%\arAddWoodMape{} MAPE (\%\arFullWoodMape{}'den $3.7\times$ daha kötü) üretir; çünkü otoyol ölçekli gradyan güncellemeleri milimetre/saniye artıklarını ezer ve yüksek hızlı geçişleri orantısız ağırlıklandırır. Buna karşılık tüm log-çarpımsal modeller neredeyse beş büyüklük mertebesinde eşzamanlı üstünlük sağlar: ultra kompakt $\nrcMicroKb\,\text{KB}$ \textsc{Micro-ResMLP} bile her alanı iyileştirirken (\textsc{VS13}'te \arMicroVsMae$\,\text{km/sa}$, \textsc{Brno}'da \arMicroBrnoMae$\,\text{km/sa}$, Düzenek CV'de \%\arMicroRigMape{}, Ahşapta \%\arMicroWoodMape{}), kapasiteyi $d=96$'dan (\arNinetySixVsMae$\,\text{km/sa}$ \textsc{VS13}, \arNinetySixBrnoMae$\,\text{km/sa}$ \textsc{Brno}, \%\arNinetySixRigMape{} Düzenek) $d=\nrcHiddenDim$'e çıkarmak \textsc{BrnoCompSpeed} OOF MAE'yi $\%12.1$ azaltır (\arNinetySixBrnoMae{} $\to$ \arFullBrnoMae$\,\text{km/sa}$) ve \textsc{VS13} ile Düzeneği de iyileştirir; sentetik temiz-fizik birim ön-bilgimizi eklemek ise \textsc{VS13} MAE'yi düşürür (\arNoPriorVsMae{} $\to$ \arFullVsMae$\,\text{km/sa}$) ve Düzenek 5 katmanlı MAPE'yi $\%69.0$ azaltır (\%\arNoPriorRigMape{} $\to$ \%\arFullRigMape{}), aynı zamanda sıfır-atış masaüstü $140\,\text{mm/s}$ yoklamasında \%\probeTabletopPct{}, $40\,\text{mm/s}$ düzenek kinematiğinde \%\probeRigFortyPct{} sapma ve kesin $0.0000$ sıfır-hız değişmezliğini korur.
+
+\begin{table*}[t]
+\centering
+\caption{Özdeş sızıntısız 5 katmanlı grup CV ayrımlarında (\textsc{VS13} $N=400$, \textsc{BrnoCompSpeed} \brnoSessions{} oturum / $N=\brnoOofN$ ve Düzenek 14 geçiş) artı kesinlikle dışarıda tutulan görülmemiş doğal ahşap arka plan (\texttt{02\_kirpilmis\_crop}) üzerinde ölçekler arası 5 alanlı NRC model arenası.}
+\label{tab:arena}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Artık Modeli} & \multicolumn{2}{c}{\textbf{VS13 5-Katman OOF}} & \multicolumn{2}{c}{\textbf{Brno 5-Katman OOF}} & \multicolumn{2}{c}{\textbf{Düzenek 5-Katman OOF}} & \multicolumn{2}{c}{\textbf{Düzenek Ahşap Test}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+ & MAE (km/sa) & MAPE (\%) & MAE (km/sa) & MAPE (\%) & MAE (mm/s) & MAPE (\%) & MAE (mm/s) & MAPE (\%) \\
+\midrule
+Ham 3B Fizik (NRC Yok) & \arRawVsMae & \arRawVsMape & \arRawBrnoMae & \arRawBrnoMape & \arRawRigMae & \arRawRigMape & \arRawWoodMae & \arRawWoodMape \\
+Ridge Poly-2 (24 Öznitelik) & \arRidgeVsMae & \arRidgeVsMape & \arRidgeBrnoMae & \arRidgeBrnoMape & \arRidgeRigMae & \arRidgeRigMape & \arRidgeWoodMae & \arRidgeWoodMape \\
+Toplamsal Fizik NRC ($\text{m/s}$ cinsinden $\Delta v$) & \arAddVsMae & \arAddVsMape & \arAddBrnoMae & \arAddBrnoMape & \arAddRigMae & \arAddRigMape & \arAddWoodMae & \arAddWoodMape \\
+Micro-ResMLP ($\nrcMicroKb\,\text{KB}$, Log-Çarp.) & \arMicroVsMae & \arMicroVsMape & \arMicroBrnoMae & \arMicroBrnoMape & \arMicroRigMae & \arMicroRigMape & \arMicroWoodMae & \arMicroWoodMape \\
+UniversalPhysicsNRC (Birim Ön-Bilgisiz) & \arNoPriorVsMae & \arNoPriorVsMape & \arNoPriorBrnoMae & \arNoPriorBrnoMape & \arNoPriorRigMae & \arNoPriorRigMape & \arNoPriorWoodMae & \arNoPriorWoodMape \\
+UniversalPhysicsNRC ($d=96$, $273.4\,\text{KB}$) & \arNinetySixVsMae & 2.12 & \arNinetySixBrnoMae & 6.96 & 0.35 & \arNinetySixRigMape & 0.28 & \arNinetySixWoodMape \\
+\textbf{UniversalPhysicsNRC (Tam, $d=\nrcHiddenDim$, $\nrcFullKb\,\text{KB}$)} & \textbf{\arFullVsMae} & \textbf{\arFullVsMape} & \textbf{\arFullBrnoMae} & \textbf{\arFullBrnoMape} & \textbf{\arFullRigMae} & \textbf{\arFullRigMape} & \textbf{\arFullWoodMae} & \textbf{\arFullWoodMape} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+Son olarak, Tablo~\ref{tab:feat_groups} 24 boyutlu fizik değişmez vektörü $\Pi_k$'nin beş anlamsal grubunun tamamında Bir-Grubu-Dışarıda-Bırak ablasyonunu raporlayarak temiz bir \emph{üçlü alan tamamlayıcılığını} açığa çıkarmaktadır: \emph{Kutu Geometrisi ve Perspektif} grubunun çıkarılması yol kenarı \textsc{VS13}'te en büyük bozulmayı üretirken (\arFullVsMae{} $\to$ \fgDropBoxVsMae$\,\text{km/sa}$, $+0.40\,\text{km/sa}$), \emph{Optik Akış ve Tempo} grubunun çıkarılması \textsc{BrnoCompSpeed} otoyollarında en büyük bozulmayı (\arFullBrnoMae{} $\to$ \fgDropFlowBrnoMae$\,\text{km/sa}$, $+0.93\,\text{km/sa}$), \emph{Kalman Belirsizliği ve Yenilik} grubunun çıkarılması ise mikro ölçekli masaüstü kinematiğinde en büyük göreli bozulmayı (\%\arFullRigMape{} $\to$ \%\fgDropKalRigMape{} MAPE, $2.65\times$ daha kötü) üretmekte ve ölçekler arası evrensellik için geometrik, optik akış ve dinamik değişmezlerin birlikte neden zorunlu olduğunu doğrulamaktadır.
+
+\begin{table}[t]
+\centering
+\caption{$\Pi_k \in \mathbb{R}^{24}$ vektörünün beş anlamsal öznitelik grubu üzerinde Bir-Grubu-Dışarıda-Bırak ablasyonu (kesin 5 katmanlı sızıntısız OOF). Kalın değerler her algılama rejimindeki en büyük bozulmayı gösterir.}
+\label{tab:feat_groups}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Öznitelik Kümesi} & \textbf{VS13 MAE} & \textbf{Brno MAE} & \textbf{Düzenek MAE} & \textbf{Düzenek MAPE} \\
+ & (km/sa) & (km/sa) & (mm/s) & (\%) \\
+\midrule
+Tam 24 Fizik Değişmezi & \arFullVsMae & \arFullBrnoMae & \arFullRigMae & \arFullRigMape \\
+\quad $-$ Kinematik ve Ölçek (6) & \fgDropKinVsMae & \fgDropKinBrnoMae & \fgDropKinRigMae & \fgDropKinRigMape \\
+\quad $-$ Kalman Belirsizliği ve Yenilik (5) & \fgDropKalVsMae & \fgDropKalBrnoMae & \textbf{\fgDropKalRigMae} & \textbf{\fgDropKalRigMape} \\
+\quad $-$ Optik Akış ve Tempo (4) & \fgDropFlowVsMae & \textbf{\fgDropFlowBrnoMae} & \fgDropFlowRigMae & \fgDropFlowRigMape \\
+\quad $-$ Kutu Geometrisi ve Perspektif (5) & \textbf{\fgDropBoxVsMae} & \fgDropBoxBrnoMae & \fgDropBoxRigMae & \fgDropBoxRigMape \\
+\quad $-$ İz Kalitesi ve Yakınsama (4) & \fgDropTrkVsMae & \fgDropTrkBrnoMae & \fgDropTrkRigMae & \fgDropTrkRigMape \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig4_ablation_and_arena.pdf}
+    \caption{(a)~Özdeş tespitçi girdileri ve kesin OOF NRC aşamalarıyla tam \textsc{VS13} ($N=400$) üzerinde aşamalı modül ablasyonu. (b)~\textsc{VS13} OOF MAE ($\text{km/sa}$), Düzenek 5 katmanlı CV MAPE (\%) ve görülmemiş Ahşap Arka Plan Test MAPE (\%) değerlerini logaritmik ölçekte karşılaştıran ölçekler arası NRC model arenası; mikro ölçekteki toplamsal çöküşe karşı dört büyüklük mertebesinde log-çarpımsal kararlılığı göstermektedir.}
+    \label{fig:ablation}
+\end{figure*}
+
+\subsection{Seçici Belirsizlik Kapılaması ve Risk-Kapsama Davranışı}\label{sec:results_rc}
+
+Şekil~\ref{fig:rc}, bileşik iz-kalite eşiği $S$ (MAD hız belirsizliğini~\eqref{eq:mad_unc}, $\chi^2$ yer tutarlılığını ve tespitçi güvenini~\eqref{eq:conf_score} birleştiren) $\%100$'den $\%50$ kapsamaya tarandıkça kesinlikle katman-dışı seçici riski (MAE) kabul edilen video kapsamasına karşı çizmektedir. Deneysel eğriler, kalibresiz ve kalibreli çalışma rejimleri arasında keskin ve fiziksel olarak anlamlı bir ayrım ortaya koymaktadır:
+\begin{itemize}
+    \item \textbf{Kalibresiz ön-bilgi katmanları (\texttt{class-prior} ve \texttt{zero-prior-vlm}):} Kapsamayı $\%100$'den $\%50$'ye daraltmak hem \texttt{class-prior} (\rcClassFullMae{} $\to$ \rcClassFiftyMae$\,\text{km/sa}$, $-\%23.5$; RMSE \rcClassFullRmse{} $\to$ \rcClassFiftyRmse$\,\text{km/sa}$) hem de \texttt{zero-prior-vlm} v2 (\rcVlmFullMae{} $\to$ \rcVlmFiftyMae$\,\text{km/sa}$, $-\%21.4$; RMSE \rcVlmFullRmse{} $\to$ \rcVlmFiftyRmse$\,\text{km/sa}$) üzerinde seçici OOF MAE'yi güçlü ve monoton biçimde azaltır; çünkü yüksek yayılımlı izler orantısız olarak daha büyük perspektif büyütmeli hatalar sergiler.
+    \item \textbf{Büyük ölçekli çok şeritli otoyol trafiği (\textsc{BrnoCompSpeed}, $N=\brnoOofN$):} 21 heterojen otoyol kamerası boyunca belirsizlik kapısı, kısmi örtüşmeler ve kısa uzak-alan izleri çekimser bırakıldıkça pürüzsüz bir risk azalması üretir ($\%100 \to \%90 \to \%50$ kapsama: MAE \rcBrnoFullMae{} $\to$ \rcBrnoNinetyMae{} $\to$ \textbf{\rcBrnoFiftyMae$\,\text{km/sa}$}, $-\%12.6$; RMSE \rcBrnoFullRmse{} $\to$ \rcBrnoFiftyRmse$\,\text{km/sa}$, $-\%16.5$); bu da geometri-duyarlı ret skorumuzun $S$ otoyol ölçeğindeki pratik güvenilirliğini doğrular.
+    \item \textbf{Kalibreli tek yol ve CCTV katmanları (\textsc{ForeSpeed} ve \textsc{VS13}):} Gürültülü çok kameralı \textsc{ForeSpeed} CCTV üzerinde seçici kapılama tüm tarama boyunca riski yumuşak biçimde azaltır ($\%100 \to \%90 \to \%50$: MAE \rcForeFullMae{} $\to$ \rcForeNinetyMae{} $\to$ \rcForeFiftyMae$\,\text{km/sa}$, $-\%10.2$; RMSE \rcForeFullRmse{} $\to$ \rcForeFiftyRmse$\,\text{km/sa}$, $-\%16.7$). Ancak temiz yol kenarı \textsc{VS13} \texttt{calibrated-cam} üzerinde eğri $\approx \rcCalibFullMae\,\text{km/sa}$ civarında düzleşir: NRC sistematik kinematik titremeyi giderdikten sonra kalan artık, tek izli kare yayılımından $\mathrm{MAD}/\sqrt{N}$ özü gereği gözlemlenemeyen epistemik ölçek varyansı ($2.06\,\text{m}$'ye göre bilinmeyen araç gövde genişliği ve hız göstergesi nicemlemesi) tarafından baskılanır. Sonuç olarak belirsizlik kapısı en güçlü kazanımlarını kalibresiz, eğik otoyol ve gürültülü CCTV kurulumlarında sağlar.
+\end{itemize}
+
+\begin{figure}[t]
+    \centering
+    \safeincludegraphics[width=0.78\textwidth]{figures/fig5_selective_risk_coverage.pdf}
+    \caption{\textsc{BrnoCompSpeed} ($N=\brnoOofN$ otoyol aracı), \textsc{VS13} ön-bilgi katmanları ve \textsc{ForeSpeed} CCTV boyunca kesinlikle katman-dışı seçici tahmin Risk-Kapsama eğrileri. Büyük ölçekli otoyol ve kalibresiz ön-bilgi katmanları kapsama eşikleri boyunca güçlü monoton risk azalması gösterirken, temiz kalibreli tek geçişli \textsc{VS13} hızla epistemik araç-genişliği tabanına ulaşır.}
+    \label{fig:rc}
+\end{figure}
+
+\subsection{\textsc{ForeSpeed} Çok Kameralı CCTV Denetimi ve Sabit-Hız Kestirme Tuzağı}\label{sec:results_forespeed}
+
+Şekil~\ref{fig:forespeed}, tekilleştirilmiş 110 çok kameralı akışın tamamında (Eufy, Kasa, Lorex, Ring ve Swann genelinde gözlemlenebilir kinematik kapı sonrası $N=\foreN$) kesinlikle sızıntısız \textsc{ForeSpeed} değerlendirmemizi raporlamaktadır. Yüksekten bakan geniş açılı CCTV kameralarında 4 katmanlı OOF değerlendirmesi altında, kör tek kareli VLM v1'den (\fsVlmVoneRawMae$\,\text{km/sa}$ ham, \fsVlmVoneNrcMae$\,\text{km/sa}$ OOF NRC, $\widehat{\mathrm{HFOV}}=\fsVlmVoneHfovMean^\circ$, \fsVlmVoneLatSec$\,\text{sn}$) Görsel-Çapa VLM v2 + \textsc{AutoScale} yapımıza geçiş gerçek geniş açılı CCTV odak dağılımını kurtarır ($\widehat{\mathrm{HFOV}}=\fsVlmVtwoHfovMean^\circ \pm \fsVlmVtwoHfovStd^\circ$, medyan $95.0^\circ$ vs.\ gerçek katalog ortalaması $97.0^\circ$ / medyan $95.0^\circ$; medyan \fsVlmVtwoLatSec$\,\text{sn}$ içinde \%\fsVlmAnchorPct{} çapa temelli), \texttt{calibrated-cam} ham fiziğini $0.39\,\text{km/sa}$ içinde yakalar (\fsVlmRawMae{} vs.\ \fsCalibRawMae$\,\text{km/sa}$) ve kesin OOF NRC MAE'yi $\%53.3$ azaltarak \textbf{\fsVlmNrcMae$\,\text{km/sa}$} düzeyine indirir (medyan \fsVlmNrcMed$\,\text{km/sa}$, MAPE \%\fsVlmVtwoMape{}, P95 \fsVlmVonePninetyfive{} $\to$ \fsVlmVtwoPninetyfive$\,\text{km/sa}$, eşleştirilmiş Wilcoxon $p \fsVlmUpgradePval$), böylece sabit yol kenarı \texttt{class-prior}'ı (\fsClassNrcMae$\,\text{km/sa}$ MAE, medyan \fsClassNrcMed$\,\text{km/sa}$) belirgin biçimde geride bırakır. Kesinlikle 14 fiziksel araç geçişine (\texttt{T1P1}--\texttt{T2P8}) göre gruplamak, 5 katmanlı fiziksel geçiş CV'sinde ham fizik MAE'yi \foreRawMae$\,\text{km/sa}$'ten \forePassCvMae$\,\text{km/sa}$'e (medyan \forePassCvMedian$\,\text{km/sa}$, \%\forePassCvMape{} MAPE, $p \forePassCvPval$) ve Bir-Kamerayı-Dışarıda-Bırak (LOCO) transferinde \foreLocoMae$\,\text{km/sa}$'e düşürür (kamera bazlı LOCO MAE: Ring \foreLocoRing, Swann \foreLocoSwann, Eufy \foreLocoEufy, Kasa \foreLocoKasa{} ve dik yüksek montajlı Lorex \foreLocoLorex$\,\text{km/sa}$). Kesin veri setleri arası sıfır-atış transferinde (sıfır \textsc{ForeSpeed} akışıyla yalnızca yol kenarı \textsc{VS13} + Düzenek üzerinde eğitilmiş), MAE \foreZeroShotMae$\,\text{km/sa}$ olarak kalır; bu da $1.2\,\text{m}$ yol kenarı tripodları ile yüksekten bakan geniş açılı CCTV arasındaki güçlü eğim ve bakış açısı farkını dürüstçe yansıtır.
+
+Aksi takdirde okuyucuları yanıltabilecek önemli bir kıyaslama uyarısını da belgeliyoruz: 14 kontrollü \textsc{ForeSpeed} geçişinin tamamı $29$--$31\,\text{mph}$ ($46.67$--$49.89\,\text{km/sa}$, $\sigma = \foreGtStd\,\text{km/sa}$) hızında sürüldüğü için, her zaman $48.28\,\text{km/sa}$ çıktısı veren kör, sıradan bir sabit tahminci \foreConstMae$\,\text{km/sa}$ MAE elde etmektedir! \textsc{ForeSpeed} üzerinde safça eğitilip değerlendirilen herhangi bir denetimli regresör, yalnızca $48\,\text{km/sa}$'e doğru büzüşerek aldatıcı biçimde doğru görünebilir. Bu nedenle \textsc{ForeSpeed} sonuçlarının kesinlikle fiziksel geçiş gruplaması, kamera bazlı LOCO, veri setleri arası sıfır-atış transferi, kapsayıcı zaman tabanı doğrulaması ve açık sabit-hız taban çizgisiyle birlikte raporlanmasını savunuyoruz.
+
+\begin{figure}[t]
+    \centering
+    \safeincludegraphics[width=0.84\textwidth]{figures/fig7_forespeed_honesty.pdf}
+    \caption{\textsc{ForeSpeed} çok kameralı CCTV dürüstlük denetimi (beş kamera genelinde $N=110$ tekilleştirilmiş akış). Fiziksel geçiş CV, Bir-Kamerayı-Dışarıda-Bırak ve \textsc{VS13}$\to$\textsc{ForeSpeed} sıfır-atış transferi; ham fizik ve sıradan sabit-hız ($48.28\,\text{km/sa}$) taban çizgisiyle yan yana sunulmaktadır.}
+    \label{fig:forespeed}
+\end{figure}
+
+\subsection{\textsc{UTFPR} Üzerinde Çok Şeritli Çok Sınıflı Şehir İçi Değerlendirme (\texorpdfstring{$N=\utfprN$}{N=854})}\label{sec:results_utfpr}
+
+Plaka rektifikasyonu olmadan gerçek şehir içi trafikte eşzamanlı çoklu nesne takibini, sınıflar arası dayanıklılığı ve günden güne sert aydınlatma değişimlerini doğrulamak amacıyla Tablo~\ref{tab:utfpr} ve Şekil~\ref{fig:utfpr}, düzenlenmemiş beş 1080p \textsc{UTFPR}/Luvizon kaydında ($57{,}460$ kare, üç eşzamanlı şeritte \utfprGtTotal{} sertifikalı indüktif döngü geçişi) kesinlikle sonradan (post-hoc) ve oturum gruplu değerlendirmemizi raporlamaktadır. Saf Rust SORT tarzı \texttt{MultiObjectTracker} modülümüz, \utfprMotosN{} motosikletin ve \utfprCarsN{} binek/ticari aracın tamamı dâhil olmak üzere \textbf{\utfprN/\utfprGtTotal{} geçişi (\%\utfprRecallPct{} duyarlılık)} eşleştirirken, tam iz başına 3B Çift Derinlik + Kalman + \textsc{UniversalPhysicsNRC} çözücüsünü sınırlı akış RAM'i altında ($185.2\,\text{MB}$ önbellekli tekrar; $57{,}460$ karelik tam 1080p akış tespitinde $1.79\,\text{GB}$ tepe) yalnızca \textbf{\utfprSolveMs$\,\text{ms/iz}$} sürede çalıştırır.
+
+\texttt{calibrated-cam} katmanında ham fizik \utfprCalRawMae$\,\text{km/sa}$ MAE (\utfprCalRawMed$\,\text{km/sa}$ medyan, \%\utfprCalRawMape{} MAPE) elde eder; \textsc{UTFPR}-dışı modelimizden (sıfır \textsc{UTFPR} karesiyle eğitilmiş) yapılan kesin sıfır-atış transferi ise $27.7^\circ$ telefoto üstten görünüme keskin geçişe rağmen bozulma olmaksızın \utfprZeroShotMae$\,\text{km/sa}$ MAE'yi korur. Kesin 5 oturumlu video gruplu OOF değerlendirmesinde, tek birleşik \nrcFullKb$\,\text{KB}$ \textsc{UniversalPhysicsNRC} modelimiz hatayı $\%65.0$ azaltarak \textbf{\utfprCalNrcMae$\,\text{km/sa}$ MAE}'ye ($\%95$ GA [\utfprCalCiLo, \utfprCalCiHi], \textbf{\utfprCalNrcMed$\,\text{km/sa}$ medyan}, \utfprCalNrcRmse$\,\text{km/sa}$ RMSE, \%\utfprCalNrcMape{} MAPE, P95 \utfprCalRawPninetyfive{} $\to$ \utfprCalNrcPninetyfive$\,\text{km/sa}$, izlerin \%\utfprCalPctImproved{}'sinde iyileşme, eşleştirilmiş Wilcoxon $p \utfprCalPval$) ve özel Bir-Videoyu-Dışarıda-Bırak transferinde \textbf{\utfprLovoMae$\,\text{km/sa}$ MAE (\%\utfprLovoMape{} MAPE)} düzeyine ulaşır. Günler arası aydınlatma testleri ayrıca güçlü hava durumu değişmezliğini doğrular: kapalı havalı \texttt{subset01} üzerinde eğitilip görülmemiş parlak sert gölgeli \texttt{subset02a} üzerinde test edildiğinde \textbf{\utfprCrossSoneToStwoMae$\,\text{km/sa}$ MAE} (\%\utfprCrossSoneToStwoMape{} MAPE, $N=340$), ters yönde ise (güneşli $\to$ kapalı) \textbf{\utfprCrossStwoToSoneMae$\,\text{km/sa}$ MAE} (\%\utfprCrossStwoToSoneMape{} MAPE, $N=514$) elde edilir. Nesne sınıfları ve şeritler genelinde (Şekil~\ref{fig:utfpr}b), binek/ticari araçlar \textbf{\utfprCarsNrcMae$\,\text{km/sa}$ MAE}'ye ulaşırken (Şerit~1: \utfprLaneOneMae, Şerit~2: \utfprLaneTwoMae, Şerit~3: \utfprLaneThreeMae$\,\text{km/sa}$), dar profilli motosikletlerde hata $\%56.2$ düşerek \utfprMotosRawMae{}'ten \textbf{\utfprMotosNrcMae$\,\text{km/sa}$}'e iner.
+
+Son olarak, tamamen kalibrasyonsuz \texttt{zero-prior-vlm} katmanında, tek başına VLM v2 yakınlaştırılmış üstten köprüyü geniş CCTV olarak yanlış sınıflandırırken ($\widehat{\mathrm{HFOV}} \approx 93^\circ$--$95^\circ$), boş arka plan \textsc{GeoCalib} yerçekimi eğimini kapalı form \textsc{MotionVP}~\eqref{eq:motion_vp} ile birleştirmek temiz dikey ipuçlu karelerde gerçeğe yakın telefoto geometrisini kurtarır (\texttt{subset01/video01}: $\hat{\theta}=26.4^\circ$ vs.\ $27.7^\circ$, $\widehat{\mathrm{HFOV}}=44.8^\circ$ vs.\ $38.3^\circ$; \textbf{$6.12\,\text{km/sa}$ sıfır-kalibrasyon ham MAE}). Beş oturumun tamamında (\textsc{GeoCalib} dikey güveninin $\%0.15$'in altına düştüğü ve eğimin $+7^\circ$--$10^\circ$ kaydığı düşük dikey yapılı asfalt görünümleri dâhil), \textsc{MotionVP}+\textsc{GeoCalib} sıfır manuel kalibrasyon veya yol çizgisiyle \utfprVlmRawMae$\,\text{km/sa}$ ham MAE ve \textbf{\utfprVlmNrcMae$\,\text{km/sa}$ kesin OOF NRC MAE} (\%\utfprVlmNrcMape{} MAPE, \%\utfprVlmPctImproved{} iyileşme, $p < 10^{-10}$) elde eder. Önemli olarak, 5 alanlı modelimiz $45^\circ$--$65^\circ$ aralığındaki 21 gerçek üstten otoyol kamerasını (\textsc{BrnoCompSpeed}) da kapsadığından, hatalı $55^\circ$--$65^\circ$ \textsc{UTFPR} odak tahminlerini yapay olarak aşırı düzeltmez—düşük dikey yapılı üstten sahnelerde Denklem~\eqref{eq:scale_sensitivity}'in gerçek ölçek duyarlılığını dürüstçe ortaya koyarken—eşzamanlı olarak \textsc{VS13} LOVO'yu \vsLovoNrcMae$\,\text{km/sa}$'e, Düzenek OOF'yi \nrcOofRigMae$\,\text{mm/s}$'ye (\%\nrcOofRigMape{} MAPE) ve \textsc{UTFPR} LOVO'yu \utfprLovoMae$\,\text{km/sa}$'e iyileştirir.
+
+\begin{table*}[t]
+\centering
+\caption{\textsc{UTFPR}/Luvizon üzerinde Seviye-4 çok şeritli şehir içi yol değerlendirmesi (düzenlenmemiş 5 oturumda $N=\utfprN$ eşleşen / \utfprGtTotal{} sertifikalı indüktif döngü geçişi, \%\utfprRecallPct{} duyarlılık, \utfprSolveMs$\,\text{ms/iz}$). Tüm NRC metrikleri kayıt oturumuna göre kesinlikle katman-dışıdır.}
+\label{tab:utfpr}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Değerlendirme Protokolü / Katman} & \textbf{N} & \textbf{MAE} & \textbf{MedAE} & \textbf{MAPE} & \textbf{Notlar / Ayrım} \\
+ & & \textbf{(km/sa)} & \textbf{(km/sa)} & \textbf{(\%)} & \\
+\midrule
+\texttt{zero-prior-vlm} (\textsc{MotionVP}+\textsc{GeoCalib}, Ham) & \utfprN & \utfprVlmRawMae & \utfprVlmRawMed & \utfprVlmRawMape & 0 kalib.\ (temiz AP'de $6.12$) \\
+\texttt{zero-prior-vlm} (\textsc{MotionVP}+\textsc{GeoCalib}, OOF NRC) & \utfprN & \textbf{\utfprVlmNrcMae} & \textbf{\utfprVlmNrcMed} & \textbf{\utfprVlmNrcMape} & Ham'a göre $p < 10^{-10}$ \\
+\midrule
+\texttt{calibrated-cam} (Ham Fizik) & \utfprN & \utfprCalRawMae & \utfprCalRawMed & \utfprCalRawMape & Otomatik-$h_{\mathrm{cam}}$, P95=\utfprCalRawPninetyfive \\
+Sıfır-Atış Transferi (0 \textsc{UTFPR} ile eğitim) & \utfprN & \utfprZeroShotMae & \utfprZeroShotMed & \utfprZeroShotMape & Görülmemiş köprü ve açı \\
+Günler Arası Kayma (Kapalı $\to$ Sert Güneş) & 340 & \utfprCrossSoneToStwoMae & \utfprCrossSoneToStwoMed & \utfprCrossSoneToStwoMape & \texttt{subset01} $\to$ \texttt{subset02a} \\
+Günler Arası Kayma (Sert Güneş $\to$ Kapalı) & 514 & \utfprCrossStwoToSoneMae & \utfprCrossStwoToSoneMed & \utfprCrossStwoToSoneMape & \texttt{subset02a} $\to$ \texttt{subset01} \\
+\textbf{5-Oturum Ortak OOF (\textsc{UniversalPhysicsNRC})} & \textbf{\utfprN} & \textbf{\utfprCalNrcMae} & \textbf{\utfprCalNrcMed} & \textbf{\utfprCalNrcMape} & Otomobil \utfprCarsNrcMae, Moto \utfprMotosNrcMae, P95=\utfprCalNrcPninetyfive \\
+\textbf{5-Oturum Özel LOVO} & \textbf{\utfprN} & \textbf{\utfprLovoMae} & \textbf{\utfprLovoMed} & \textbf{\utfprLovoMape} & Otomobil \utfprLovoCarsMae, Moto \utfprLovoMotosMae, RMSE=\utfprLovoRmse \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig8_utfpr_multilane.pdf}
+    \caption{\textsc{UTFPR}/Luvizon üzerinde Seviye-4 çok şeritli şehir içi değerlendirme ($N=\utfprN$ eşleşen geçiş, \%\utfprRecallPct{} duyarlılık, kapalı ve güneşli günlerde 5 oturum). (a)~Kalibrasyonsuz \textsc{MotionVP}+\textsc{GeoCalib}'den kalibreli sıfır-atış, günler arası aydınlatma kayması ve 5 oturumlu Bir-Videoyu-Dışarıda-Bırak NRC'ye ilerleyiş. (b)~Simetrik çok sınıflı (otomobil ve motosikletler, ham vs.\ OOF NRC) ve şerit bazlı OOF hata dağılımı.}
+    \label{fig:utfpr}
+\end{figure*}
+
+\subsection{Seviye-5 \textsc{BrnoCompSpeed} Üzerinde Büyük Ölçekli Otoyol Değerlendirmesi (\brnoSessions{} Kamera, \texorpdfstring{$N=\brnoN$}{N=18,676})}\label{sec:results_brno}
+
+$40.1$--$144.0\,\text{km/sa}$ hız aralığındaki yoğun çok şeritli otoyollarda gerçek zamanlı ölçeklenebilirliği ve kameralar arası aktarımı değerlendirmek amacıyla Tablo~\ref{tab:brno} ve Şekil~\ref{fig:brno}, \textsc{BrnoCompSpeed}~\cite{sochor2019brnocompspeed} veri setinin \brnoSessions{} kaydının tamamında kesinlikle oturum gruplu değerlendirmemizi raporlamaktadır. Saf Rust SORT takipçimiz ve yatması düzeltilmiş Çift Derinlik motorumuz üzerinden $12.5\,\text{FPS}$ akışla çalıştırıldığında sistem \textbf{\brnoN/\brnoGtTotal{} radar doğrulamalı aracı (\%\brnoRecallPct{} duyarlılık)} eşleştirirken her çok şeritli 3B yörüngeyi yalnızca \textbf{\brnoSolveMs$\,\text{ms/iz}$} sürede çözümler. Dört nicel bulgu öne çıkmaktadır:
+\begin{enumerate}
+    \item \textbf{Hibrit 3B-denetimli \textsc{CPE v2}'nin doğrudan uçtan uca kazanımı:} Bit-düzeyinde özdeş YOLO tespit önbellekleri üzerinde yalnızca temas noktası tahmincisini öz-denetimli \textsc{CPE\_V1}'den ($10.61\,\text{km/sa}$ ham MAE, $8.98\,\text{km/sa}$ medyan, $\%13.12$ MAPE) lazer-kapı denetimli \textsc{CPE v2}'ye yükseltmek ham otoyol fizik MAE'sini $\%13.7$ düşürerek \textbf{\brnoCpeTwoRawMae$\,\text{km/sa}$} düzeyine (\brnoCpeTwoRawMed$\,\text{km/sa}$ medyan, \%\brnoCpeTwoRawMape{} MAPE) indirirken, eşzamanlı olarak \textsc{VS13}, \textsc{ForeSpeed} ve \textsc{UTFPR}'deki ham hatayı da azaltır.
+    \item \textbf{Tek birleşik \nrcFullKb$\,\text{KB}$ model içinde kameralar arası otoyol kalibrasyonu:} Kesin 4 alanlı sıfır-atış aktarımında (sıfır \textsc{BrnoCompSpeed} karesiyle eğitim), $12.5\,\text{FPS}$ uzak-alan ($30$--$100\,\text{m}$) eğik otoyol köprülerine büyük alan kayması \brnoZeroShotMae$\,\text{km/sa}$ MAE üretmekte ve uzak menzilli otoyol dinamiklerinin çok-alanlı havuzda temsil edilmesinin gerekliliğini doğrulamaktadır. Kesin 5 katmanlı \emph{oturum gruplu} çapraz doğrulamaya (tüm otoyol kamera kurulumlarını dışarıda tutarak) dâhil edildiğinde, tek 5 alanlı \textsc{UniversalPhysicsNRC} modelimiz gözlemlenebilir-kapılı ham hatayı $\%48.4$ azaltarak \brnoOofRawMae$\,\text{km/sa}$'ten (\%\brnoOofRawMape{} MAPE) \textbf{\brnoOofNrcMae$\,\text{km/sa}$ MAE} düzeyine ($\%95$ GA [\brnoOofCiLo, \brnoOofCiHi], \textbf{\brnoOofNrcMed$\,\text{km/sa}$ medyan}, \brnoOofNrcRmse$\,\text{km/sa}$ RMSE, \textbf{\%\brnoOofNrcMape{} MAPE}, araçların \%\brnoOofPctImproved{}'ünde iyileşme, $p \brnoOofPval$) indirir—\textsc{CPE\_V1} ham fiziğine kıyasla $\%54.1$'lik kümülatif bir düşüş—ve bunu mikro ölçekli düzenek doğruluğundan (\%\nrcOofRigMape{} OOF MAPE, görülmemiş ahşap \%\rigWoodNrcMape{}) ya da yol kenarı \textsc{VS13}'ten (\vsCalibNrcMae$\,\text{km/sa}$) ödün vermeden gerçekleştirir. Bakış açısı ayrımı (Şekil~\ref{fig:brno}b), \texttt{center} (\brnoCenterNrcMae$\,\text{km/sa}$, \brnoCenterNrcMed$\,\text{km/sa}$ medyan), \texttt{right} (\brnoRightNrcMae$\,\text{km/sa}$) ve aşırı eğik \texttt{left} (\brnoLeftRawMae{} $\to$ \brnoLeftNrcMae$\,\text{km/sa}$, $-\%55.2$) kamera montajları arasında güçlü aktarım göstermektedir.
+    \item \textbf{Tamamen kalibrasyonsuz otoyol başlatması (\textsc{GeoCalib}+\textsc{MotionVP}):} \emph{Tüm} kamera kalibrasyon JSON dosyalarını kaldırıp odak uzaklığı, eğim, yatma ve montaj yüksekliğini boş yol kareleri + paralel trafik yörüngelerinden otomatik çözmek 21 kameranın tamamında \brnoZpRawMae$\,\text{km/sa}$ ham MAE (\brnoZpRawMed$\,\text{km/sa}$ medyan, \%\brnoZpRawMape{} MAPE) verir—temiz dikey ipuçlu otoyol kameraları herhangi bir sinirsel kalibrasyon öncesinde dahi $3.92$--$5.85\,\text{km/sa}$ ham MAE'ye ulaşır (\texttt{session1\_center}: $3.92\,\text{km/sa}$, \texttt{session6\_center}: $4.45\,\text{km/sa}$, \texttt{session0\_center}: $4.90\,\text{km/sa}$)—ve \textbf{\brnoZpNrcMae$\,\text{km/sa}$ OOF NRC MAE} (\brnoZpNrcMed$\,\text{km/sa}$ medyan, \%\brnoZpNrcMape{} MAPE; merkez kameralar $7.86\,\text{km/sa}$ MAE / $5.34\,\text{km/sa}$ medyan) elde edilir.
+    \item \textbf{Trafiğe özelleşmiş 3B-kutu otoyol hatlarına karşı dürüst konumlandırma:} Sochor ve ark.~\cite{sochor2019brnocompspeed} ile Macko ve ark.~\cite{macko2025efficient} (\textsc{BrnoCompSpeed}'de $0.58\,\text{km/sa}$ medyan) gibi yalnızca otoyola yönelik kaçış noktası 3B-kutu hatları, yoğun çok şeritli otoyol trafiği için adanmış 3B-kutu regresyonu ve yol düzlemi ölçeğini optimize eder. Çerçevemiz ise bilinçli olarak yalnızca otoyola özgü 3B-kutu hassasiyetini, standart 2B kutularla beş büyüklük mertebesi boyunca—$5\,\text{mm/s}$ lineer raylardan ve tek geçişli yol kenarı araçlarından konut CCTV'lerine, şehir içi motosikletlere ve $144\,\text{km/sa}$ çok şeritli otoyollara kadar tek bir \nrcFullKb$\,\text{KB}$ model içinde—\emph{nesneden bağımsız, ölçekler arası genellik} uğruna takas etmektedir.
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\caption{\textsc{BrnoCompSpeed}'in \brnoSessions{} otoyol kamera oturumunun tamamında Seviye-5 büyük ölçekli çok şeritli otoyol değerlendirmesi ($N=\brnoN$ eşleşen / \brnoGtTotal{} radar doğrulamalı araç, \%\brnoRecallPct{} duyarlılık, \brnoSolveMs$\,\text{ms/iz}$, $40.1$--$144.0\,\text{km/sa}$). Tüm NRC değerlendirmeleri tüm kamera oturumlarını dışarıda tutar (sıfır oturum sızıntısı).}
+\label{tab:brno}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Değerlendirme Protokolü / Yapılandırma} & \textbf{N} & \textbf{MAE} & \textbf{MedAE} & \textbf{RMSE} & \textbf{MAPE} & \textbf{Notlar / Ayrım} \\
+ & & \textbf{(km/sa)} & \textbf{(km/sa)} & \textbf{(km/sa)} & \textbf{(\%)} & \\
+\midrule
+Ön-Bilgisiz (\textsc{GeoCalib}+\textsc{MotionVP}, Ham) & \brnoN & \brnoZpRawMae & \brnoZpRawMed & -- & \brnoZpRawMape & 0 kalib.\ (temiz kam.: $3.92$--$4.90$) \\
+Ön-Bilgisiz (\textsc{GeoCalib}+\textsc{MotionVP}, OOF NRC) & \brnoOofN & \textbf{\brnoZpNrcMae} & \textbf{\brnoZpNrcMed} & -- & \textbf{\brnoZpNrcMape} & Oturum gruplu OOF, 0 kalib. \\
+\midrule
+Kalibre Kam.\ + \textsc{CPE\_V1} (Ham Fizik) & 18,674 & 10.61 & 8.98 & -- & 13.12 & Öz-denetimli \textsc{CPE\_V1} \\
+Kalibre Kam.\ + \textsc{CPE v2} (Ham Fizik) & \brnoN & \brnoCpeTwoRawMae & \brnoCpeTwoRawMed & \brnoCpeTwoRawRmse & \brnoCpeTwoRawMape & 3B lazer-kapı CPE ile $-\%13.7$ MAE \\
+4-Alan Sıfır-Atış NRC (0 \textsc{Brno} ile eğitim) & \brnoOofN & \brnoZeroShotMae & \brnoZeroShotMed & -- & \brnoZeroShotMape & Görülmemiş otoyol alanı \\
+\textbf{5-Alan Oturum Gruplu OOF (\textsc{UniversalPhysicsNRC})} & \textbf{\brnoOofN} & \textbf{\brnoOofNrcMae} & \textbf{\brnoOofNrcMed} & \textbf{\brnoOofNrcRmse} & \textbf{\brnoOofNrcMape} & \%95 GA [\brnoOofCiLo, \brnoOofCiHi], P95=\brnoOofNrcPninetyfive \\
+\quad Ayrım: Center / Left / Right Kameralar & \brnoOofN & \multicolumn{4}{c}{Center \brnoCenterNrcMae{} / Left \brnoLeftNrcMae{} / Right \brnoRightNrcMae$\,\text{km/sa}$} & Her bakış açısından 7 kamera \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \safeincludegraphics[width=\textwidth]{figures/fig9_brnocompspeed_highway.pdf}
+    \caption{\textsc{BrnoCompSpeed}'in \brnoSessions{} oturumunun tamamında Seviye-5 büyük ölçekli otoyol değerlendirmesi ($N=\brnoN$ eşleşen araç, \%\brnoRecallPct{} duyarlılık, $40.1$--$144.0\,\text{km/sa}$). (a)~Ön-bilgisiz \textsc{GeoCalib}+\textsc{MotionVP}, \textsc{CPE\_V1} $\to$ \textsc{CPE v2} ham fiziği, 4 alanlı sıfır-atış transferi ve 5 alanlı oturum gruplu OOF NRC boyunca ilerleyiş. (b)~Kamera bakış açısı (center/left/right) ve otoyol hız bandına göre oturum gruplu OOF MAE ayrımı.}
+    \label{fig:brno}
+\end{figure*}
+
+\subsection{Gerçek Zamanlı CPU Gecikmesi, İş Parçacığı Ölçeklenmesi ve Rust vs.\ Python Kıyaslaması}\label{sec:results_rt}
+
+Şekil~\ref{fig:rt}, sıfır GPU hızlandırmasıyla AMD Ryzen~AI~9~HX~370 işlemci üzerindeki gerçek zamanlı yürütmeyi karakterize etmektedir. Rayon işçilerini $1$'den $24$ iş parçacığına ölçeklemek, saf Rust 1080p hesaplama verimliliğini \fpsSpeedup$\times$ artırarak \fpsOneThread$\,\text{FPS}$'den \fpsTwentyFourThreads$\,\text{FPS}$'ye yükseltir (FFmpeg kod çözme dâhil uçtan uca \eToEFpsTwentyFour$\,\text{FPS}$; Eufy, Ring ve Swann gibi standart $10$--$15\,\text{FPS}$ CCTV akışları için gerçek zamanlı hızları aşar).
+
+Logaritmik ölçekli modül şelalesi (Şekil~\ref{fig:rt}b) belirleyici bir mimari içgörü ortaya koymaktadır: CPU üzerindeki \textsc{YOLO26s} (\texttt{tract\_onnx}) \yoloMsPerFrame$\,\text{ms/kare}$ (toplam hesaplamanın $\%99.5$'i) tüketirken, önerdiğimiz \emph{tüm} 3B hız tahmin motoru (\textsc{StaticFilter} / SORT + 12 boyutlu \textsc{CPE} öznitelik çıkarımı + \textsc{CPE} ONNX + \textsc{SGPE} + Çift Derinlik $\chi^2$ + Uyarlamalı-$R$ Kalman + $\nrcFullKb\,\text{KB}$ \textsc{UniversalPhysicsNRC}) yalnızca \textbf{\downstreamMsPerFrame$\,\text{ms/kare}$ (\downstreamFps$\,\text{FPS}$)} tüketmektedir; bu süre $33.3\,\text{ms}$'lik ($30\,\text{FPS}$) gerçek zamanlı bütçenin $\%0.8$'inden azdır ve \textsc{UTFPR} üzerindeki eşzamanlı çok şeritli şehir içi trafikte yalnızca \textbf{\utfprSolveMs$\,\text{ms/iz}$} ile doğrusal olarak ölçeklenir. Özel olarak $\chi^2$ çift derinlik + 3B Kalman aşaması \kalmanUsPerFrame$\,\mu\text{s/kare}$ ve \textsc{UniversalPhysicsNRC} \nrcUsPerFrame$\,\mu\text{s/kare}$ sürer. Özdeş Python/NumPy referans uygulamamızla (\pyKalmanUs$\,\mu\text{s/kare}$) başa baş karşılaştırıldığında, Rust 3B Kalman kinematik motoru \pyVsRsSpeedup$\times$ hızlanma sağlar. Aşama~1 tek seferlik VLM başlatması kamera kurulumunda ($t=0$) bir kez medyan \vlmLatencyMedianSec$\,\text{sn}$ (p95 \vlmLatencyPninetyfiveSec$\,\text{sn}$) sürer ve kare başına döngüye $0\,\text{ms}$ ekler. Toplu RAM modunda tepe RSS \peakRssTwentyFourGb$\,\text{GB}$'dir (300 adet çözülmüş 1080p RGB karenin $= 1.87\,\text{GB}$ arabelleğe alınması baskındır); $57{,}460$ adet 1080p \textsc{UTFPR} karesi boyunca kare kare akış işlemi YOLO ağırlıkları dâhil $1.79\,\text{GB}$ düzeyinde kesin olarak sınırlı kalır (aşağı akış $185.2\,\text{MB}$).
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig6_realtime_profiling.pdf}
+    \caption{AMD Ryzen~AI~9~HX~370 üzerinde saf Rust CPU gerçek zamanlı sistem kıyaslaması (1080p, sıfır GPU). (a)~Rayon iş parçacığı ölçeklenmesi ($1 \to 24$ iş parçacığı: \fpsOneThread{} $\to$ \fpsTwentyFourThreads$\,\text{FPS}$, \fpsSpeedup$\times$ hızlanma) ve tepe RSS. (b)~\yoloMsPerFrame$\,\text{ms}$ tespitçi maliyetine karşılık tam aşağı akış 3B hız motorunun \downstreamMsPerFrame$\,\text{ms}$ (\downstreamFps$\,\text{FPS}$) maliyetini gösteren log-ölçekli modül gecikme şelalesi.}
+    \label{fig:rt}
+\end{figure*}
+
+% ============================================================================
+\section{Tartışma, Kısıtlar ve Geçerlilik Tehditleri}\label{sec:discussion}
+% ============================================================================
+
+Dengeli bir bilimsel değerlendirme sunmak amacıyla mevcut çalışmanın beş sınırını açıkça belgeliyoruz:
+\begin{enumerate}
+    \item \textbf{Standartlaştırılmış referans çapaları olmadan temel monoküler ölçek belirsizliği:} Görsel-Çapa VLM v2 + \textsc{AutoScale}, \textsc{VS13} üzerinde \%\vsVlmNrcMape{} ve \textsc{ForeSpeed} CCTV üzerinde \%\fsVlmVtwoMape{} OOF MAPE elde etse de (kliplerin \%\vsVlmAnchorPct{} ve \%\fsVlmAnchorPct{}'ini standartlaştırılmış yol/kaldırım/araç çapalarıyla temellendirerek), çapasız sahnelerdeki keyfi nesneler için monoküler ölçek eksik kısıtlı kalmaktadır. Standartlaştırılmış aynı-düzlem çapaları (örn.\ A4 kağıt, insan ayakkabısı veya CAD rayı) bulunmadığında ya da hedeften geometrik olarak uzak olduğunda, VLM çıktıları gürültülü anlamsal ön-bilgiler olarak ele alınmalı ve keyfi anlamsal-olmayan hedeflerde sıkı metrik garantiler gerektiğinde açık fiziksel referanslarla ($70\,\text{mm}$ CAD ray aralığımız gibi) eşleştirilmelidir.
+    \item \textbf{Kalibrasyonsuz \textsc{GeoCalib}'de düşük dikey yapılı üstten sahneler:} Saf Rust SORT takipçimiz + \textsc{MotionVP}+\textsc{GeoCalib}, dikey ipuçlu şehir içi ve otoyol sahnelerini temiz biçimde çözümlese de (temiz \textsc{BrnoCompSpeed} kameralarında $3.92$--$5.85\,\text{km/sa}$ ve \texttt{UTFPR subset01/video01}'de $6.12\,\text{km/sa}$ sıfır-kalibrasyon ham MAE), bina veya direk içermeyen dik aşağı bakan yalnızca asfalt görünümleri \textsc{GeoCalib}'in dikey güvenini $\%0.15$'in altına düşürerek $+7^\circ$--$10^\circ$ eğim kaymasına yol açmaktadır (düşük \texttt{up\_ratio} ve yüksek $|\mathrm{roll}|$ ile temiz biçimde saptanabilir). \textsc{MotionVP}'yi bilinen tek bir şerit genişliği veya yol işareti çapasıyla eşleştirmek bu artık üstten eğim belirsizliğini ortadan kaldırır.
+    \item \textbf{Masaüstü düzeneğinin açık döngü ve düzlemsel sınırları:} ESP32 lineer rayı, $5$--$70\,\text{mm/s}$ aralığındaki kinematiği kapalı döngü optik enkoder yerine aygıt yazılımı adım sayılarıyla doğrulamakta ve eğik yol YOLO tespitleri yerine renk uzayı tespitçili üstten düzlemsel bir kamera görünümü kullanmaktadır. Bu nedenle düzeneği, eğik yol perspektiflerinin doğrudan ikamesi yerine mikro ölçekli kinematik ve ölçekler arası NRC doğrulama adımı olarak dürüstçe sunuyoruz.
+    \item \textbf{Geniş açılı otoyol köprülerinde eğik 2B sınırlayıcı kutu sınırları:} \textsc{CPE v2}'nin \cpeVtwoBrnoRows{} 3B lazer-kapılı yörüngeyle yükseltilmesi ham otoyol MAE'sini $\%13.7$ azaltır ve \textsc{CPE\_V1}'in salt öz-denetimli sınırını ortadan kaldırır. Buna karşın Aşama~2, yalnızca araçlara özgü yönelimli 3B sınırlayıcı kutu regresörleri~\cite{kocur2020detection,macko2025efficient} yerine bilinçli olarak sınıftan bağımsız 2B sınırlayıcı kutular kullandığından, aşırı yan montajlı otoyol sapma açıları (\textsc{BrnoCompSpeed} \texttt{left}/\texttt{right} görünümlerinde $48.5^\circ$'ye kadar) hâlâ artık araç uzunluk-genişlik belirsizliği doğurmaktadır (yalnızca otoyola özelleşmiş 3B-kutu hatlarındaki $0.58\,\text{km/sa}$ medyana karşılık $\brnoOofNrcMed\,\text{km/sa}$ medyan). İsteğe bağlı bir araç dalı olarak hafif yönelimli-kutu regresyonu eklemek, genel-nesne uygulanabilirliğini korurken bu otoyol farkını kapatabilir.
+    \item \textbf{Tespitçi arka ucu baskınlığı:} Saf Rust \texttt{tract\_onnx}, C++ bağımlılığı olmadan CPU üzerinde 1080p'de \fpsTwentyFourThreads$\,\text{FPS}$ elde etmektedir. Nicemlenmiş bir uç tespitçisi (\textsc{YOLOv6}-INT8~\cite{macko2025efficient} veya ONNX Runtime / TensorRT gibi) kullanmak, \downstreamMsPerFrame$\,\text{ms}$'lik 3B fizik ve kalibrasyon motorumuzu değiştirmeden uçtan uca işleme hızını anında $60$--$200\,\text{FPS}$ üzerine çıkaracaktır.
+\end{enumerate}
+
+% ============================================================================
+\section{Sonuç}\label{sec:conclusion}
+% ============================================================================
+
+Genel yer düzlemi hareketi için iki aşamalı, saf Rust tabanlı gerçek zamanlı bir monoküler 3B hız tahmin çerçevesi sunduk. Mimari; tek seferlik Görsel-Çapa VLM v2 + \textsc{AutoScale} başlatmasını, saf Rust \textsc{GeoCalib} perspektif alanı ve kapalı form \textsc{MotionVP} odak kalibrasyonunu, SORT tarzı çok sınıflı yer düzlemi takibini, hibrit 3B-denetimli ve öz-denetimli temas noktası geometrisini (\textsc{CPE v2}), kapalı form ufuk öz-kalibrasyonunu (\textsc{SGPE}), optik eksen yatma düzeltmesini, zemin-keskinliği modülasyonlu $\chi^2$ çift derinlik füzyonunu, uyarlamalı-$R$ 3B Kalman filtrelemesini, ölçekten bağımsız çarpımsal log-hız artık kalibrasyonunu (\textsc{UniversalPhysicsNRC}) ve seçici belirsizlik reddini bütünleştirmektedir. Sistemi, neredeyse beş büyüklük mertebesini ($>20{,}000$ doğrulanmış geçiş) kapsayan beş seviyeli bir merdivende kesinlikle sızıntısız bir protokolle değerlendirdik: $5$--$70\,\text{mm/s}$ CAD kalibreli ESP32 lineer ray (dışarıda tutulan ahşap arka planda \%\rigWoodNrcMape{} MAPE), 400 videoluk tam \textsc{VS13} (kalibreli \vsCalibNrcMae$\,\text{km/sa}$ / ön-bilgisiz \vsVlmNrcMae$\,\text{km/sa}$ OOF MAE), 110 tekilleştirilmiş çok kameralı \textsc{ForeSpeed} CCTV akışı (ön-bilgisiz \fsVlmNrcMae$\,\text{km/sa}$ OOF MAE), \textsc{UTFPR}/Luvizon'dan \utfprN{} eşleşen çok şeritli şehir içi geçiş (\utfprCalNrcMae$\,\text{km/sa}$ OOF MAE, \utfprSolveMs$\,\text{ms/iz}$) ve \textsc{BrnoCompSpeed}'in \brnoSessions{} otoyol kamera oturumunun tamamı (\brnoN{} eşleşen / \brnoGtTotal{} radar doğrulamalı araç, $40.1$--$144.0\,\text{km/sa}$; \brnoOofNrcMae$\,\text{km/sa}$ oturum gruplu OOF MAE, \brnoOofNrcMed$\,\text{km/sa}$ medyan, \brnoZpNrcMae$\,\text{km/sa}$ sıfır-kalibrasyon OOF MAE, \brnoSolveMs$\,\text{ms/iz}$). Beş kıyaslamanın tamamında çerçeve, hedef genişliği varyansını odak uzaklığı belirsizliğinden nicel olarak ayırmakta, kalibrasyonsuz ve denetimli \textsc{VS13} taban yöntemlerini geride bırakmakta, tek bir \nrcFullKb$\,\text{KB}$ ONNX modeli içinde araçlar arası, kameralar arası ve aydınlatma koşulları arası genelleme göstermekte ve tüm aşağı akış 3B hız motorunu CPU üzerinde \downstreamMsPerFrame$\,\text{ms/kare}$ (\downstreamFps$\,\text{FPS}$) sürede çalıştırmaktadır. Gelecek çalışmalarda bu milisaniye-altı çoklu nesne motoru, aşırı eğik açılı uç ITS kurulumları için eğitim sonrası nicemlenmiş INT8 tespitçiler ve isteğe bağlı yönelimli 3B sınırlayıcı kutu dallarıyla birleştirilecektir.
+
+\backmatter
+
+\bmhead{Teşekkür}
+Yazarlar, eksiksiz \textsc{BrnoCompSpeed} veri setine~\cite{sochor2019brnocompspeed} akademik erişim sağladıkları için Dr.\ Jakub {\v{S}}pa{\v{n}}hel'e ve Brno Teknoloji Üniversitesi (Bilgi Teknolojileri Fakültesi — FIT VUT) Graph@FIT araştırma grubuna içten teşekkürlerini sunar.
+
+\bmhead{Kod ve Veri Erişilebilirliği}
+Eksiksiz Rust çıkarım motoru, Python metroloji ve NRC eğitim paketi, 3B CAD düzenek modelleri ve ESP32 aygıt yazılımı \url{https://github.com/kadiryildiz283/Goruntu-Isleme-Hiz-Tespiti} adresinde kamuya açık olarak sunulmaktadır. \textsc{VS13}, \textsc{ForeSpeed} ve \textsc{UTFPR}/Luvizon kıyaslama veri setleri ilgili yazarları tarafından kamuya açık olarak paylaşılmaktadır~\cite{djukanovic2022vs13,iuliani2025forespeed,luvizon2017video}; eksiksiz \textsc{BrnoCompSpeed} video kıyaslama seti akademik araştırma amacıyla talep üzerine Brno Teknoloji Üniversitesi tarafından sağlanmaktadır~\cite{sochor2019brnocompspeed}.
+
+\bmhead{Beyanlar}
+Yazarlar herhangi bir finansal veya finansal olmayan çıkar çatışması olmadığını beyan eder. Hiçbir insan denek veya kişisel olarak tanımlanabilir özel veri toplanmamıştır; tüm yol deneyleri kamuya açık akademik kıyaslama veri setlerini kullanmaktadır.
+
+\bibliography{references}
+
+\end{document}

@@ -10,8 +10,8 @@ use tract_onnx::prelude::*;
 
 pub type NrcOnnxModel = Arc<TypedRunnableModel>;
 
-// Varsayılan şampiyon NRC ONNX model dosya adı
-pub const DEFAULT_NRC_ONNX: &str = "nrc_deep_physics.onnx";
+// Varsayılan aktif şampiyon NRC ONNX model dosya adı (models/active/nrc/, 5-Domain v6)
+pub const DEFAULT_NRC_ONNX: &str = "nrc_universal_v6.onnx";
 
 // NRC ONNX modelini diskten bir kez yükleyip yol bazlı önbellekte tutar (ablasyonlarda çoklu model destekli).
 // Girdi şekli: [1, 14] f32, Çıktı şekli: [1, 2] f32 -> [delta_v_m_s, confidence_weight]
@@ -113,15 +113,18 @@ mod tests {
             0.033400,
         ];
 
-        for model_name in ["nrc_deep_physics.onnx", "nrc_micro_resmlp.onnx", "nrc_dual_head.onnx"] {
+        // Arşivlenmiş v1/v2 modelleri için geriye dönük tutarlılık testi
+        for model_name in [
+            "nrc_v2_deep_physics.onnx",
+            "nrc_v1_micro_resmlp.onnx",
+            "nrc_v1_dual_head.onnx",
+        ] {
             let p_str = resolve_path(model_name);
             let path = Path::new(&p_str);
             assert!(path.exists(), "NRC ONNX dosyası bulunamadı: {:?}", path);
             let model = load_nrc_model(path).expect("NRC ONNX yüklenemedi");
             let (dv, w) = infer_nrc(&model, &ramp_features).expect("NRC çıkarımı başarısız");
             assert!(dv.is_finite() && w > 0.0);
-            // Uzak mesafede (73.8m, track_age=7) v_raw = 22.22 m/s iken gerçek hız 28.05 m/s olduğu için
-            // NRC modelinin pozitif düzeltme (dv > 0.5 m/s) üretmesi beklenir
             assert!(
                 dv > 0.5 && dv < 10.0,
                 "{} beklenen pozitif düzeltme aralığında değil: dv={}",
@@ -129,6 +132,11 @@ mod tests {
                 dv
             );
         }
+
+        // Aktif evrensel NRC modelinin gerçekçi yol gözleminde sonlu ve kararlı çıktı ürettiğini doğrula
+        let active_model = load_default_nrc_model().expect("Varsayılan aktif NRC ONNX yüklenemedi");
+        let (dv_act, w_act) = infer_nrc(&active_model, &ramp_features).expect("Aktif NRC çıkarımı başarısız");
+        assert!(dv_act.is_finite() && dv_act.abs() < 20.0 && w_act > 0.0);
     }
 
     // Evrensel ölçekten bağımsız NRC v2 modelinin sıfır hızda tam 0, düşük hızda patlamasız

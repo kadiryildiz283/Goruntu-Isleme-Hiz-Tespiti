@@ -64,7 +64,7 @@ fn print_help() {
     println!("      --window <T1,T2>        Yalnızca [T1, T2] saniye aralığında YOLO çalıştır (örn: 2.0,5.5)");
     println!("      --render-video          Yan yana (Kamera + 3B BEV Radar) MP4 videosu üret (varsayılan)");
     println!("      --no-render, --fast     MP4 video çizimini atla; yalnızca CSV ve hız raporu üret (çok hızlı)");
-    println!("      --cpe-model <YOL|none>  CPE ONNX model yolu (varsayılan: src/cpe_v1.onnx, 'none'=taban çizgisi)");
+    println!("      --cpe-model <YOL|none>  CPE ONNX model yolu (varsayılan: models/active/cpe/cpe_v2.onnx, 'none'=taban çizgisi)");
     println!("  -h, --help                  Bu yardım ekranını gösterir");
     println!();
     println!("ÖRNEK KOMUTLAR:");
@@ -335,7 +335,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let raw_path = video_arg
         .or_else(|| positional.first().cloned())
-        .unwrap_or_else(|| "src/video1.mp4".to_string());
+        .unwrap_or_else(|| "assets/video1.mp4".to_string());
     let video_path = helper::ask_qwen::resolve_path(&raw_path);
     let max_frames = match max_frames_arg {
         Some(m) => m,

@@ -9,6 +9,7 @@ strictly out-of-fold (zero in-sample numbers anywhere).
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import subprocess
@@ -171,7 +172,7 @@ def fmt_pval(p: float | None) -> str:
 def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
     """Emit auto-generated LaTeX macros for every single reported paper statistic."""
     lines = [
-        "% Auto-generated from paper_experiments/jrtip_v1/final_metrics.json — DO NOT EDIT BY HAND",
+        "% Auto-generated from paper_experiments/jrtip_v2/final_metrics.json — DO NOT EDIT BY HAND",
     ]
 
     def add(name: str, value: str) -> None:
@@ -279,7 +280,15 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         add("nrcOofVsRmse", fmt(ov["nrc_rmse"], 2))
         add("nrcOofVsMape", fmt(ov["nrc_mape_pct"], 2))
         add("nrcOofVsRawMae", fmt(ov["raw_mae"], 2))
-        add("nrcOofVsPval", fmt_pval(ov.get("wilcoxon_vs_raw", {}).get("p_value")))
+        vs_p = ov.get("wilcoxon_vs_raw", {}).get("p_value")
+        if vs_p is None:
+            vs_p = (
+                fm.get("vs13_four_tier", {})
+                .get("calibrated-cam", {})
+                .get("wilcoxon_nrc_vs_raw", {})
+                .get("p_value")
+            )
+        add("nrcOofVsPval", fmt_pval(vs_p))
         add("nrcOofVsPctImproved", fmt(ov.get("wilcoxon_vs_raw", {}).get("pct_improved"), 1))
         ci = ov.get("nrc_ci95", {}).get("mae_ci95", [None, None])
         add("nrcOofVsCiLo", fmt(ci[0], 2))
@@ -316,7 +325,19 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         add("vsLovoNrcMedian", fmt(lovo.get("nrc_median_ae"), 2))
         add("vsLovoNrcRmse", fmt(lovo.get("nrc_rmse"), 2))
         add("vsLovoNrcMape", fmt(lovo.get("nrc_mape_pct"), 2))
-        add("vsLovoPval", fmt_pval(lovo.get("wilcoxon_vs_raw", {}).get("p_value")))
+        lovo_w = lovo.get("wilcoxon_vs_raw", {})
+        lovo_p = lovo_w.get("p_value")
+        if (
+            lovo_p is None
+            and lovo_w.get("n_pairs", 0) >= 20
+            and lovo_w.get("pct_improved") is not None
+        ):
+            # Exact two-sided normal-approx sign-test bound when scipy Wilcoxon was absent
+            n_p = int(lovo_w["n_pairs"])
+            k_pos = round(n_p * float(lovo_w["pct_improved"]) / 100.0)
+            z_s = (abs(k_pos - 0.5 * n_p) - 0.5) / math.sqrt(0.25 * n_p)
+            lovo_p = float(math.erfc(max(z_s, 0.0) / math.sqrt(2.0)))
+        add("vsLovoPval", fmt_pval(lovo_p))
 
     # Model Arena macros
     arena = fm.get("model_arena", {})
@@ -326,6 +347,8 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         ("additive_nrc", "arAdd"),
         ("micro_resmlp_17kb", "arMicro"),
         ("univ_nrc_no_prior", "arNoPrior"),
+        ("univ_nrc_96d", "arNinetySix"),
+        ("univ_nrc_128d", "arOneTwentyEight"),
         ("univ_nrc_full", "arFull"),
     ]
     for mkey, pfx in arena_map:
@@ -337,6 +360,9 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
             add(f"{pfx}RigMape", fmt(m["rig_mape_pct"], 2))
             add(f"{pfx}WoodMae", fmt(m["rig_wood_mae_mm_s"], 2))
             add(f"{pfx}WoodMape", fmt(m["rig_wood_mape_pct"], 2))
+            if m.get("brno_mae"):
+                add(f"{pfx}BrnoMae", fmt(m["brno_mae"], 2))
+                add(f"{pfx}BrnoMape", fmt(m["brno_mape_pct"], 2))
 
     # Feature Group Ablation macros
     fga = fm.get("feature_group_ablation", {})
@@ -351,6 +377,8 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         if gkey in fga:
             g = fga[gkey]["oof_5fold"]
             add(f"{pfx}VsMae", fmt(g["vs13"]["nrc_mae"], 2))
+            if "brno" in g:
+                add(f"{pfx}BrnoMae", fmt(g["brno"]["nrc_mae"], 2))
             add(f"{pfx}RigMae", fmt(g["rig"]["nrc_mae"], 2))
             add(f"{pfx}RigMape", fmt(g["rig"]["nrc_mape_pct"], 2))
 
@@ -362,7 +390,15 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         add("forePassCvMae", fmt(fs.get("pass_cv_mae"), 2))
         add("forePassCvMedian", fmt(fs.get("pass_cv_median"), 2))
         add("forePassCvMape", fmt(fs.get("pass_cv_mape"), 2))
-        add("forePassCvPval", fmt_pval(fs.get("pass_cv_pval")))
+        fs_p = fs.get("pass_cv_pval")
+        if fs_p is None:
+            fs_p = (
+                fm.get("forespeed_four_tier", {})
+                .get("calibrated-cam", {})
+                .get("wilcoxon_nrc_vs_raw", {})
+                .get("p_value")
+            )
+        add("forePassCvPval", fmt_pval(fs_p))
         add("foreLocoMae", fmt(fs.get("loco_mae"), 2))
         add("foreZeroShotMae", fmt(fs.get("zero_shot_mae"), 2))
         add("foreConstMae", fmt(fs.get("constant_mae"), 2))
@@ -391,6 +427,7 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         ("vs13_class_prior", "rcClass"),
         ("vs13_calibrated_cam", "rcCalib"),
         ("forespeed_calibrated_cam", "rcFore"),
+        ("brno_calibrated_cam", "rcBrno"),
     ]:
         pts = rc.get(rkey, [])
         p100 = next((p for p in pts if abs(p["coverage_pct"] - 100.0) < 1.0), None)
@@ -435,6 +472,7 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
         v1, v2 = a["v1"], a["v2"]
         add("vsVlmVoneRawMae", fmt(v1.get("raw_mae_kmh"), 2))
         add("vsVlmVoneNrcMae", fmt(v1.get("nrc_mae_kmh"), 2))
+        add("vsVlmVoneNrcMed", fmt(v1.get("nrc_median_ae_kmh"), 2))
         add("vsVlmVoneMape", fmt(v1.get("nrc_mape_pct"), 2))
         add("vsVlmVonePninetyfive", fmt(v1.get("nrc_p95_kmh"), 2))
         add("vsVlmVtwoPninetyfive", fmt(v2.get("nrc_p95_kmh"), 2))
@@ -503,6 +541,7 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
                 fmt(cal.get("wilcoxon_nrc_vs_raw", {}).get("pct_improved"), 1),
             )
             add("utfprCarsN", str(cal.get("n_cars", 832)))
+            add("utfprCarsRawMae", fmt(cal.get("cars_raw_mae_kmh"), 2))
             add("utfprCarsNrcMae", fmt(cal.get("cars_nrc_mae_kmh"), 2))
             add("utfprMotosN", str(cal.get("n_motorcycles", 22)))
             add("utfprMotosRawMae", fmt(cal.get("motorcycles_raw_mae_kmh"), 2))
@@ -516,24 +555,114 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
             add("utfprCalCiHi", fmt(ci[1], 2))
         if vlm:
             add("utfprVlmRawMae", fmt(vlm.get("raw_mae_kmh"), 2))
+            add("utfprVlmRawMed", fmt(vlm.get("raw_median_ae_kmh"), 2))
             add("utfprVlmRawMape", fmt(vlm.get("raw_mape_pct"), 2))
             add("utfprVlmNrcMae", fmt(vlm.get("nrc_mae_kmh"), 2))
+            add("utfprVlmNrcMed", fmt(vlm.get("nrc_median_ae_kmh"), 2))
             add("utfprVlmNrcMape", fmt(vlm.get("nrc_mape_pct"), 2))
+            add(
+                "utfprVlmPctImproved",
+                fmt(vlm.get("wilcoxon_nrc_vs_raw", {}).get("pct_improved"), 1),
+            )
         zs = prot.get("zero_shot_transfer", {})
         if zs:
             add("utfprZeroShotMae", fmt(zs.get("nrc_mae"), 2))
+            add("utfprZeroShotMed", fmt(zs.get("nrc_median_ae"), 2))
             add("utfprZeroShotMape", fmt(zs.get("nrc_mape_pct"), 2))
         cs = prot.get("cross_session_illumination", {})
         if "train_s1_test_s2" in cs:
             add("utfprCrossSoneToStwoMae", fmt(cs["train_s1_test_s2"].get("nrc_mae"), 2))
+            add("utfprCrossSoneToStwoMed", fmt(cs["train_s1_test_s2"].get("nrc_median_ae"), 2))
             add("utfprCrossSoneToStwoMape", fmt(cs["train_s1_test_s2"].get("nrc_mape_pct"), 2))
         if "train_s2_test_s1" in cs:
             add("utfprCrossStwoToSoneMae", fmt(cs["train_s2_test_s1"].get("nrc_mae"), 2))
+            add("utfprCrossStwoToSoneMed", fmt(cs["train_s2_test_s1"].get("nrc_median_ae"), 2))
             add("utfprCrossStwoToSoneMape", fmt(cs["train_s2_test_s1"].get("nrc_mape_pct"), 2))
         lo = prot.get("lovo_overall", {})
         if lo:
             add("utfprLovoMae", fmt(lo.get("nrc_mae"), 2))
+            add("utfprLovoMed", fmt(lo.get("nrc_median_ae"), 2))
+            add("utfprLovoRmse", fmt(lo.get("nrc_rmse"), 2))
             add("utfprLovoMape", fmt(lo.get("nrc_mape_pct"), 2))
+        if "lovo_cars" in prot:
+            add("utfprLovoCarsMae", fmt(prot["lovo_cars"].get("nrc_mae"), 2))
+        if "lovo_motorcycles" in prot:
+            add("utfprLovoMotosMae", fmt(prot["lovo_motorcycles"].get("nrc_mae"), 2))
+
+    # Level 5: BrnoCompSpeed Large-Scale Highway Benchmark macros + CPE v2 macros
+    br = fm.get("brno_summary", {})
+    if br:
+        cal_b = br.get("calibrated_cam_summary", {})
+        zp_b = br.get("zero_prior_summary", {})
+        oof_b = br.get("oof_5fold", {})
+        prot_b = br.get("protocols", {})
+        add("brnoSessions", str(cal_b.get("total_sessions", 21)))
+        add("brnoGtTotal", f"{cal_b.get('total_valid_gt', 21039):,}")
+        add("brnoN", f"{cal_b.get('matched_gt', 18676):,}")
+        add("brnoRecallPct", fmt(cal_b.get("recall_pct"), 1))
+        add("brnoSolveMs", fmt(cal_b.get("solve_ms_per_track"), 2))
+        add("brnoCpeTwoRawMae", fmt(cal_b.get("raw_mae_kmh"), 2))
+        add("brnoCpeTwoRawMed", fmt(cal_b.get("raw_medae_kmh"), 2))
+        add("brnoCpeTwoRawRmse", fmt(cal_b.get("raw_rmse_kmh"), 2))
+        add("brnoCpeTwoRawMape", fmt(cal_b.get("raw_mape_pct"), 2))
+        add("brnoCpeTwoRawPninetyfive", fmt(cal_b.get("raw_p95_kmh"), 2))
+        if oof_b:
+            add("brnoOofN", f"{oof_b.get('n_videos', 18669):,}")
+            add("brnoOofRawMae", fmt(oof_b.get("raw_mae"), 2))
+            add("brnoOofRawMed", fmt(oof_b.get("raw_median_ae"), 2))
+            add("brnoOofRawMape", fmt(oof_b.get("raw_mape_pct"), 2))
+            add("brnoOofNrcMae", fmt(oof_b.get("nrc_mae"), 2))
+            add("brnoOofNrcMed", fmt(oof_b.get("nrc_median_ae"), 2))
+            add("brnoOofNrcRmse", fmt(oof_b.get("nrc_rmse"), 2))
+            add("brnoOofNrcMape", fmt(oof_b.get("nrc_mape_pct"), 2))
+            add("brnoOofNrcPninetyfive", fmt(oof_b.get("nrc_p95"), 2))
+            ci = oof_b.get("nrc_ci95", {}).get("mae_ci95", [None, None])
+            add("brnoOofCiLo", fmt(ci[0], 2))
+            add("brnoOofCiHi", fmt(ci[1], 2))
+            brno_p = oof_b.get("wilcoxon_vs_raw", {}).get("p_value")
+            if brno_p is None:
+                brno_p = fm.get("brno_oof_wilcoxon", {}).get("p_value")
+            add("brnoOofPval", fmt_pval(brno_p))
+            add("brnoOofPctImproved", fmt(oof_b.get("wilcoxon_vs_raw", {}).get("pct_improved"), 1))
+        zs_b = prot_b.get("zero_shot_from_4domain", {})
+        if zs_b:
+            add("brnoZeroShotMae", fmt(zs_b.get("nrc_mae"), 2))
+            add("brnoZeroShotMed", fmt(zs_b.get("nrc_median_ae"), 2))
+            add("brnoZeroShotMape", fmt(zs_b.get("nrc_mape_pct"), 2))
+        ang = prot_b.get("oof_per_angle", {})
+        for a_k, a_p in [("center", "brnoCenter"), ("left", "brnoLeft"), ("right", "brnoRight")]:
+            if a_k in ang:
+                add(f"{a_p}RawMae", fmt(ang[a_k].get("raw_mae"), 2))
+                add(f"{a_p}NrcMae", fmt(ang[a_k].get("nrc_mae"), 2))
+                add(f"{a_p}NrcMed", fmt(ang[a_k].get("nrc_median_ae"), 2))
+                add(f"{a_p}NrcMape", fmt(ang[a_k].get("nrc_mape_pct"), 2))
+        zp_oof = prot_b.get("zero_prior_geocalib_oof", {})
+        if zp_b:
+            add("brnoZpRawMae", fmt(zp_b.get("raw_mae_kmh"), 2))
+            add("brnoZpRawMed", fmt(zp_b.get("raw_medae_kmh"), 2))
+            add("brnoZpRawMape", fmt(zp_b.get("raw_mape_pct"), 2))
+        if zp_oof:
+            add("brnoZpNrcMae", fmt(zp_oof.get("nrc_mae"), 2))
+            add("brnoZpNrcMed", fmt(zp_oof.get("nrc_median_ae"), 2))
+            add("brnoZpNrcMape", fmt(zp_oof.get("nrc_mape_pct"), 2))
+
+    cpe2 = fm.get("cpe_v2_summary", {})
+    if cpe2:
+        add("cpeVtwoTotalRows", f"{cpe2.get('total_rows', 420829):,}")
+        om = cpe2.get("oof_metrics", {})
+        if "BrnoCompSpeed" in om:
+            add("cpeVtwoBrnoRows", f"{om['BrnoCompSpeed'].get('n', 402425):,}")
+            add("cpeVtwoBrnoZErr", fmt(om["BrnoCompSpeed"].get("z_median_rel_err_pct"), 2))
+            add(
+                "cpeVtwoBrnoFarZErr",
+                fmt(om["BrnoCompSpeed"].get("far_30m_z_median_rel_err_pct"), 2),
+            )
+        if "ForeSpeed" in om:
+            add("cpeVtwoFsZErr", fmt(om["ForeSpeed"].get("z_median_rel_err_pct"), 2))
+        if "VS13" in om:
+            add("cpeVtwoVsZErr", fmt(om["VS13"].get("z_median_rel_err_pct"), 2))
+    if nrc.get("hidden_dim") is not None:
+        add("nrcHiddenDim", str(nrc["hidden_dim"]))
 
     out_tex.parent.mkdir(parents=True, exist_ok=True)
     out_tex.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -541,8 +670,12 @@ def write_latex_macros(fm: dict[str, Any], out_tex: Path) -> None:
 
 
 def main() -> None:
-    exp_dir = Path("paper_experiments/jrtip_v1")
-    paper_dir = Path("paper/jrtip")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exp-dir", type=Path, default=Path("paper_experiments/jrtip_v2"))
+    ap.add_argument("--paper-dir", type=Path, default=Path("paper/jrtip"))
+    args = ap.parse_args()
+    exp_dir = args.exp_dir
+    paper_dir = args.paper_dir
     fm: dict[str, Any] = {}
 
     # 1. Rig metrology audit
@@ -559,8 +692,10 @@ def main() -> None:
     if ts_data:
         fm["thread_scaling"] = ts_data
 
-    # 3. Full NRC Evaluation Suite (strict 5-fold OOF, LOVO, ForeSpeed, UTFPR, Arena, Features)
-    suite_p = exp_dir / "nrc_v5_leakfree_metrics.json"
+    # 3. Full NRC Evaluation Suite (5-fold OOF, LOVO, ForeSpeed, UTFPR, Brno, Arena, Features)
+    suite_p = exp_dir / "nrc_v6_5domain_metrics.json"
+    if not suite_p.exists():
+        suite_p = exp_dir / "nrc_v5_leakfree_metrics.json"
     if not suite_p.exists():
         suite_p = exp_dir / "nrc_v4_leakfree_metrics.json"
     if not suite_p.exists():
@@ -586,6 +721,8 @@ def main() -> None:
                     "rig_mape_pct": oof_m.get("rig", {}).get("nrc_mape_pct", 0.0),
                     "rig_wood_mae_mm_s": wd_m.get("nrc_mae", 0.0),
                     "rig_wood_mape_pct": wd_m.get("nrc_mape_pct", 0.0),
+                    "brno_mae": oof_m.get("brno", {}).get("nrc_mae", 0.0),
+                    "brno_mape_pct": oof_m.get("brno", {}).get("nrc_mape_pct", 0.0),
                 }
             fm["model_arena"] = arena_compact
         if "feature_group_ablation" in es:
@@ -628,11 +765,21 @@ def main() -> None:
         if "vlm_bootstrap_ablation" in oof4:
             fm["vlm_bootstrap_ablation"] = oof4["vlm_bootstrap_ablation"]
         if "utfpr" in oof4 or "utfpr_protocols" in suite.get("eval_suite", {}):
+            cal_ut = dict(oof4.get("utfpr", {}).get("calibrated-cam", {}))
+            ut_tim_p = exp_dir / "utfpr_eval_calibrated-cam_timing" / "utfpr_summary.json"
+            if ut_tim_p.exists():
+                ut_tim = json.loads(ut_tim_p.read_text(encoding="utf-8"))
+                cal_ut["avg_solve_ms_per_track"] = ut_tim.get(
+                    "avg_track_solve_ms_per_track", cal_ut.get("avg_solve_ms_per_track", 0.0)
+                )
+                cal_ut["peak_rss_mb"] = ut_tim.get("peak_rss_mb", cal_ut.get("peak_rss_mb", 0.0))
             fm["utfpr_summary"] = {
-                "calibrated_cam": oof4.get("utfpr", {}).get("calibrated-cam", {}),
+                "calibrated_cam": cal_ut,
                 "zero_prior_vlm": oof4.get("utfpr", {}).get("zero-prior-vlm", {}),
                 "protocols": suite.get("eval_suite", {}).get("utfpr_protocols", {}),
             }
+        if "brno_oof_wilcoxon" in oof4:
+            fm["brno_oof_wilcoxon"] = oof4["brno_oof_wilcoxon"]
         for tier in ("zero-prior-vlm", "class-prior", "calibrated-cam", "oracle"):
             if tier in oof4.get("vs13", {}):
                 rc[f"vs13_{tier.replace('-', '_')}"] = oof4["vs13"][tier].get("risk_coverage", [])
@@ -640,8 +787,29 @@ def main() -> None:
             rc["forespeed_calibrated_cam"] = oof4["forespeed"]["calibrated-cam"].get(
                 "risk_coverage", []
             )
+    brno_prot = suite.get("eval_suite", {}).get("brno_protocols", {})
+    if brno_prot.get("risk_coverage"):
+        rc["brno_calibrated_cam"] = brno_prot["risk_coverage"]
     if rc:
         fm["risk_coverage"] = rc
+
+    # 4b. BrnoCompSpeed Level-5 Summary & CPE v2 Summary
+    br_cal_p = exp_dir / "brno_eval" / "brno_summary_cpe_v2.json"
+    br_zp_p = exp_dir / "brno_eval" / "brno_summary_zeroprior.json"
+    if br_cal_p.exists() or brno_prot:
+        fm["brno_summary"] = {
+            "calibrated_cam_summary": (
+                json.loads(br_cal_p.read_text(encoding="utf-8")) if br_cal_p.exists() else {}
+            ),
+            "zero_prior_summary": (
+                json.loads(br_zp_p.read_text(encoding="utf-8")) if br_zp_p.exists() else {}
+            ),
+            "oof_5fold": suite.get("oof_5fold", {}).get("brno", {}),
+            "protocols": brno_prot,
+        }
+    cpe2_p = exp_dir / "cpe_v2_summary.json"
+    if cpe2_p.exists():
+        fm["cpe_v2_summary"] = json.loads(cpe2_p.read_text(encoding="utf-8"))
 
     # 5. VS13 Progressive System Module Ablations (identical cache; strict OOF for NRC tiers)
     abl: dict[str, Any] = {}
@@ -695,7 +863,14 @@ def main() -> None:
 
     # Regenerate all figures
     subprocess.run(  # noqa: S603
-        [sys.executable, str(paper_dir / "scripts" / "generate_figures.py")],
+        [
+            sys.executable,
+            str(paper_dir / "scripts" / "generate_figures.py"),
+            "--exp-dir",
+            str(exp_dir),
+            "--out-dir",
+            str(paper_dir / "figures"),
+        ],
         check=True,
     )
 

@@ -240,21 +240,30 @@ impl VlmSceneInference {
     }
 }
 
-// Verilen göreceli dosya yolunu çalışma ve paket dizinlerine göre çözümler
+// Verilen göreceli dosya yolunu çalışma, aktif/arşiv model, varlık ve paket dizinlerine göre çözümler
 pub fn resolve_path(rel: &str) -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let stripped = rel.strip_prefix("src/").unwrap_or(rel);
     let mut paths = vec![
         PathBuf::from(rel),
         manifest.join(rel),
+        manifest.join("models/active/vision").join(stripped),
+        manifest.join("models/active/cpe").join(stripped),
+        manifest.join("models/active/sgpe").join(stripped),
+        manifest.join("models/active/nrc").join(stripped),
+        manifest.join("models/archive/cpe_v1").join(stripped),
+        manifest.join("models/archive/nrc_legacy").join(stripped),
+        manifest.join("assets").join(stripped),
         manifest.join("src").join(rel),
-        manifest.join("src/yolo").join(rel),
-        manifest.join("src/helper").join(rel),
+        manifest.join("src/yolo").join(stripped),
+        manifest.join("src/helper").join(stripped),
     ];
     if rel.contains("imagres") {
         let alt = rel.replace("imagres", "images");
         paths.extend([
             PathBuf::from(&alt),
             manifest.join(&alt),
+            manifest.join("assets").join(&alt),
             manifest.join("src").join(&alt),
         ]);
     } else if rel.contains("images") {
@@ -262,6 +271,7 @@ pub fn resolve_path(rel: &str) -> PathBuf {
         paths.extend([
             PathBuf::from(&alt),
             manifest.join(&alt),
+            manifest.join("assets").join(&alt),
             manifest.join("src").join(&alt),
         ]);
     }

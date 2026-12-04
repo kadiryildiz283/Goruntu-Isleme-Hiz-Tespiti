@@ -525,6 +525,49 @@ def load_utfpr_dataset(utfpr_csv: Path) -> tuple[list[dict[str, Any]], dict[str,
     return rows, stats
 
 
+def load_brno_dataset(brno_csv: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Load BrnoCompSpeed highway rows with strict camera-session grouping."""
+    rows: list[dict[str, Any]] = []
+    stats: dict[str, int] = {"total": 0, "kept": 0}
+    if not brno_csv.exists():
+        return rows, stats
+    sess_re = re.compile(r"^brno_(session\d+_(left|center|right))_t\d+$")
+    with brno_csv.open("r", newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            stats["total"] += 1
+            if not r.get("v_real"):
+                stats["rejected_unlabeled"] = stats.get("rejected_unlabeled", 0) + 1
+                continue
+            feats = [float(r[c]) for c in FEATURE_COLS]
+            v_real = float(r["v_real"])
+            if not (math.isfinite(v_real) and v_real > 1.0):
+                stats["rejected_invalid_label"] = stats.get("rejected_invalid_label", 0) + 1
+                continue
+            ok, reason = passes_label_free_quality_gate(feats, min_speed_m_s=1.0, min_age=4.0)
+            if not ok:
+                key = f"rejected_{reason}"
+                stats[key] = stats.get(key, 0) + 1
+                continue
+            vname = r["video_name"]
+            model = r.get("vehicle_model", "brno_car")
+            m_sess = sess_re.match(vname)
+            sess_id = m_sess.group(1) if m_sess else vname
+            cam_angle = m_sess.group(2) if m_sess else "center"
+            rows.append(
+                {
+                    "video": vname,
+                    "domain": "brno",
+                    "vehicle_model": model,
+                    "group_pass": sess_id,
+                    "camera_family": cam_angle,
+                    "x": feats,
+                    "v_real": v_real,
+                }
+            )
+            stats["kept"] += 1
+    return rows, stats
+
+
 def _load_rig_subset(
     rig_root: Path,
     spec: dict[str, dict[str, tuple[float, float, float]]],
@@ -674,7 +717,18 @@ def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
     w = np.ones(n, dtype=np.float32)
 
     present = {r["domain"] for r in rows}
-    if "utfpr" in present:
+    if "brno" in present and "utfpr" in present:
+        base_budget = {
+            "vs13": 0.28,
+            "forespeed": 0.14,
+            "utfpr": 0.14,
+            "brno": 0.30,
+            "rig": 0.10,
+            "prior": 0.04,
+        }
+    elif "brno" in present:
+        base_budget = {"vs13": 0.34, "forespeed": 0.16, "brno": 0.34, "rig": 0.11, "prior": 0.05}
+    elif "utfpr" in present:
         base_budget = {"vs13": 0.42, "forespeed": 0.20, "utfpr": 0.20, "rig": 0.13, "prior": 0.05}
     else:
         base_budget = {"vs13": 0.52, "forespeed": 0.24, "rig": 0.18, "prior": 0.06}
@@ -690,7 +744,7 @@ def compute_sample_weights(rows: list[dict[str, Any]]) -> np.ndarray:
         if not idxs:
             continue
         v_logs = np.array([math.log(max(rows[i]["v_real"], 1e-4)) for i in idxs])
-        n_bins = 8 if dom in ("vs13", "rig") else 4
+        n_bins = 8 if dom in ("vs13", "rig", "brno") else 4
         hist, edges = np.histogram(v_logs, bins=n_bins)
         bin_idx = np.clip(np.digitize(v_logs, edges[1:-1]), 0, n_bins - 1)
         inv_sqrt = 1.0 / np.sqrt(np.maximum(hist[bin_idx], 1.0))
@@ -770,6 +824,25 @@ def paired_wilcoxon_summary(err_base: np.ndarray, err_model: np.ndarray) -> dict
         stat, p_val = scipy_wilcoxon(nonzero, alternative="two-sided")
         out["statistic"] = float(stat)
         out["p_value"] = float(p_val)
+    elif len(nonzero) >= 6:
+        abs_d = np.abs(nonzero)
+        order = np.argsort(abs_d)
+        ranks = np.empty(len(nonzero), dtype=np.float64)
+        i = 0
+        while i < len(nonzero):
+            j = i
+            while j + 1 < len(nonzero) and abs_d[order[j + 1]] == abs_d[order[i]]:
+                j += 1
+            ranks[order[i : j + 1]] = 0.5 * (i + j) + 1.0
+            i = j + 1
+        w_stat = min(float(np.sum(ranks[nonzero > 0])), float(np.sum(ranks[nonzero < 0])))
+        m = len(nonzero)
+        mean_w = m * (m + 1) / 4.0
+        std_w = math.sqrt(m * (m + 1) * (2 * m + 1) / 24.0)
+        if std_w > 0.0:
+            z = (abs(w_stat - mean_w) - 0.5) / std_w
+            out["statistic"] = w_stat
+            out["p_value"] = float(math.erfc(max(z, 0.0) / math.sqrt(2.0)))
     return out
 
 
@@ -777,29 +850,36 @@ def assign_leak_free_group_folds(rows: list[dict[str, Any]], n_folds: int = 5) -
     """Assign leak-free stratified group folds:
     - VS13: grouped by unique video
     - ForeSpeed: grouped by physical pass (T1P1..T2P8) so multi-camera/codec copies never split
+    - UTFPR: grouped by entire recording session
+    - BrnoCompSpeed: grouped by entire camera session (21 sessions, stratified by left/center/right)
     - Rig: grouped by unique physical pass
     - Prior: -1 (always included in training splits only)
     """
-    grp_info: dict[tuple[str, str], float] = {}
+    active_doms = ("vs13", "forespeed", "utfpr", "brno", "rig")
+    grp_info: dict[tuple[str, str], tuple[str, float]] = {}
     for r in rows:
         dom = r["domain"]
-        if dom not in ("vs13", "forespeed", "utfpr", "rig"):
+        if dom not in active_doms:
             continue
         key = (dom, r["group_pass"])
         if key not in grp_info:
-            grp_info[key] = r["v_real"]
+            grp_info[key] = (r.get("camera_family", ""), r["v_real"])
 
     grp_fold: dict[tuple[str, str], int] = {}
-    for dom in ("vs13", "forespeed", "utfpr", "rig"):
-        dom_grps = [(g, vr) for (d, g), vr in grp_info.items() if d == dom]
-        dom_grps.sort(key=lambda t: (t[1], t[0]))
+    for dom in active_doms:
+        if dom == "brno":
+            dom_grps = [(g, info[0]) for (d, g), info in grp_info.items() if d == dom]
+            dom_grps.sort(key=lambda t: (t[1], t[0]))
+        else:
+            dom_grps = [(g, info[1]) for (d, g), info in grp_info.items() if d == dom]
+            dom_grps.sort(key=lambda t: (t[1], t[0]))
         for rank, (g, _) in enumerate(dom_grps):
             grp_fold[(dom, g)] = rank % n_folds
 
     folds = np.full(len(rows), -1, dtype=np.int64)
     for i, r in enumerate(rows):
         dom = r["domain"]
-        if dom in ("vs13", "forespeed", "utfpr", "rig"):
+        if dom in active_doms:
             folds[i] = grp_fold[(dom, r["group_pass"])]
     return folds
 
@@ -815,6 +895,7 @@ def evaluate_predictions(
         "vs13": {},
         "forespeed": {},
         "utfpr": {},
+        "brno": {},
         "rig": {},
     }
     for i, r in enumerate(rows):
@@ -855,6 +936,13 @@ def evaluate_predictions(
             elif dom == "utfpr":
                 b = "15-35" if v_real < 35 else ("35-55" if v_real < 55 else "55-85")
                 speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
+            elif dom == "brno":
+                b = (
+                    "40-60"
+                    if v_real < 60
+                    else ("60-80" if v_real < 80 else ("80-100" if v_real < 100 else "100-145"))
+                )
+                speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
             elif dom == "rig":
                 b = "5-15" if v_real <= 16 else ("20-40" if v_real <= 45 else "50-75")
                 speed_bins.setdefault(b, []).append((nrc_e, nrc_e / v_real * 100.0))
@@ -871,10 +959,12 @@ def evaluate_predictions(
             "raw_median_ae": float(np.median(raw_errs)),
             "raw_rmse": float(np.sqrt(np.mean(np.square(raw_errs)))),
             "raw_mape_pct": float(np.mean(raw_mapes)),
+            "raw_p95": float(np.percentile(raw_errs, 95)),
             "nrc_mae": float(np.mean(nrc_errs)),
             "nrc_median_ae": float(np.median(nrc_errs)),
             "nrc_rmse": float(np.sqrt(np.mean(np.square(nrc_errs)))),
             "nrc_mape_pct": float(np.mean(nrc_mapes)),
+            "nrc_p95": float(np.percentile(nrc_errs, 95)),
             "bins": {
                 k: {
                     "mae": float(np.mean([p[0] for p in vals])),
@@ -938,9 +1028,10 @@ def train_single_model(
     ).to(device)
 
     with torch.no_grad():
-        x_tr_t = torch.tensor(x_train, dtype=torch.float32, device=device)
-        feats_tr, _, _, _ = extract_physics_features_torch(x_tr_t)
-        f_np = feats_tr.cpu().numpy()
+        feats_tr, _, _, _ = extract_physics_features_torch(
+            torch.tensor(x_train, dtype=torch.float32)
+        )
+        f_np = feats_tr.numpy()
         model.set_norm_stats(f_np.mean(axis=0), f_np.std(axis=0))
 
     v_raw_tr = np.maximum(x_train[:, 2], 1e-3)
@@ -1019,12 +1110,20 @@ def train_single_model(
         if val_x_t is not None and val_s_t is not None and val_w_t is not None:
             model.eval()
             with torch.no_grad():
-                vs_hat, _, _ = model.forward_internal(val_x_t)
-                v_loss = (
-                    (val_w_t * F.smooth_l1_loss(vs_hat, val_s_t, beta=0.025, reduction="none"))
-                    .mean()
-                    .item()
-                )
+                v_sum = 0.0
+                v_cnt = 0
+                for vs in range(0, len(val_x_t), 8192):
+                    vx = val_x_t[vs : vs + 8192]
+                    v_st = val_s_t[vs : vs + 8192]
+                    v_wt = val_w_t[vs : vs + 8192]
+                    vs_hat, _, _ = model.forward_internal(vx)
+                    v_sum += (
+                        (v_wt * F.smooth_l1_loss(vs_hat, v_st, beta=0.025, reduction="none"))
+                        .sum()
+                        .item()
+                    )
+                    v_cnt += len(vx)
+                v_loss = v_sum / max(v_cnt, 1)
                 if v_loss < best_val:
                     best_val = v_loss
                     best_state = {
@@ -1034,6 +1133,8 @@ def train_single_model(
     if best_state is not None:
         model.load_state_dict(best_state)
     model.eval()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
     return model
 
 
@@ -1053,9 +1154,10 @@ def train_additive_baseline(
     model = AdditivePhysicsNRC(hidden_dim=128, num_blocks=3).to(device)
 
     with torch.no_grad():
-        x_tr_t = torch.tensor(x_train, dtype=torch.float32, device=device)
-        feats_tr, _, _, _ = extract_physics_features_torch(x_tr_t)
-        f_np = feats_tr.cpu().numpy()
+        feats_tr, _, _, _ = extract_physics_features_torch(
+            torch.tensor(x_train, dtype=torch.float32)
+        )
+        f_np = feats_tr.numpy()
         model.set_norm_stats(f_np.mean(axis=0), f_np.std(axis=0))
 
     dv_target = (v_real_train - x_train[:, 2]).astype(np.float32)
@@ -1133,14 +1235,25 @@ def fit_predict_ridge_poly2(
 
 
 def predict_torch_model(
-    model: nn.Module, x_eval: np.ndarray, device: torch.device
+    model: nn.Module, x_eval: np.ndarray, device: torch.device, chunk_size: int = 8192
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Run batched inference on a PyTorch NRC model."""
+    """Run VRAM-safe chunked inference on a PyTorch NRC model."""
     model.eval()
+    n = len(x_eval)
+    if n == 0:
+        return np.zeros(0, dtype=np.float32), np.ones(0, dtype=np.float32)
+    first_param = next(model.parameters(), None)
+    m_dev = first_param.device if first_param is not None else device
+    dv_out = np.empty(n, dtype=np.float32)
+    w_out = np.empty(n, dtype=np.float32)
     with torch.no_grad():
-        t = torch.tensor(x_eval, dtype=torch.float32, device=device)
-        out = model(t).cpu().numpy()
-    return out[:, 0].astype(np.float32), out[:, 1].astype(np.float32)
+        for start in range(0, n, chunk_size):
+            end = min(start + chunk_size, n)
+            t = torch.tensor(x_eval[start:end], dtype=torch.float32, device=m_dev)
+            out = model(t).cpu().numpy()
+            dv_out[start:end] = out[:, 0]
+            w_out[start:end] = out[:, 1]
+    return dv_out, w_out
 
 
 def run_vs13_lovo(
@@ -1317,6 +1430,7 @@ def run_model_arena(
     epochs: int,
     batch_size: int,
     seed: int,
+    hidden_dim: int = 96,
 ) -> dict[str, Any]:
     """Compare all candidate NRC architectures on identical leak-free 5-fold CV & wood holdout."""
     x_all = np.array([r["x"] for r in all_rows], dtype=np.float32)
@@ -1475,6 +1589,7 @@ def run_model_arena(
             epochs=epochs,
             batch_size=batch_size,
             seed=seed + 800 + fold,
+            hidden_dim=hidden_dim,
         )
         dv_f, w_f = predict_torch_model(m_np, x_all[vm], device)
         np_dv[vm] = dv_f
@@ -1491,6 +1606,7 @@ def run_model_arena(
         epochs=epochs,
         batch_size=batch_size,
         seed=seed + 850,
+        hidden_dim=hidden_dim,
     )
     wood_np = {}
     if wood_rows:
@@ -1500,6 +1616,54 @@ def run_model_arena(
         "oof_5fold": evaluate_predictions(all_rows, np_dv, np_w, include_bootstrap=True),
         "rig_holdout_wood": wood_np,
         "probes": run_probes(m_np_full),
+    }
+
+    # 6. Alternate capacity comparison (d=96 vs d=128) on identical 5-fold CV
+    alt_dim = 128 if hidden_dim == 96 else 96
+    print(f"  [Arena] Running UniversalPhysicsNRC (alt capacity d={alt_dim})...")
+    alt_dv = np.zeros(len(all_rows), dtype=np.float32)
+    alt_w = np.ones(len(all_rows), dtype=np.float32)
+    for fold in range(5):
+        vm = folds == fold
+        tm = ~vm
+        m_alt = train_single_model(
+            x_all[tm],
+            v_real_all[tm],
+            w_all[tm],
+            is_prior_all[tm],
+            x_all[vm],
+            v_real_all[vm],
+            w_all[vm],
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 870 + fold,
+            hidden_dim=alt_dim,
+        )
+        dv_f, w_f = predict_torch_model(m_alt, x_all[vm], device)
+        alt_dv[vm] = dv_f
+        alt_w[vm] = w_f
+    wood_alt = {}
+    if wood_rows:
+        m_alt_full = train_single_model(
+            x_all,
+            v_real_all,
+            w_all,
+            is_prior_all,
+            None,
+            None,
+            None,
+            device=device,
+            epochs=epochs,
+            batch_size=batch_size,
+            seed=seed + 880,
+            hidden_dim=alt_dim,
+        )
+        wdv, ww = predict_torch_model(m_alt_full, x_wood, device)
+        wood_alt = evaluate_predictions(wood_rows, wdv, ww, include_bootstrap=False).get("rig", {})
+    arena[f"univ_nrc_{alt_dim}d"] = {
+        "oof_5fold": evaluate_predictions(all_rows, alt_dv, alt_w, include_bootstrap=True),
+        "rig_holdout_wood": wood_alt,
     }
 
     return arena
@@ -1822,6 +1986,181 @@ def run_utfpr_protocols(
     }
 
 
+def compute_brno_risk_coverage(
+    brno_rows: list[dict[str, Any]],
+    pred_dv: np.ndarray,
+    pred_w: np.ndarray,
+) -> list[dict[str, Any]]:
+    """Compute strictly out-of-fold selective Risk-Coverage curve on BrnoCompSpeed tracks."""
+    by_trk: dict[str, list[tuple[float, float, float, float, float, float]]] = {}
+    for i, r in enumerate(brno_rows):
+        x = r["x"]
+        v_raw = x[2]
+        v_nrc = max(v_raw + float(pred_dv[i]), 0.0)
+        w = max(float(pred_w[i]), 1e-3)
+        conf = x[9]
+        sig_rel = x[5] / max(x[1], 0.05)
+        by_trk.setdefault(r["video"], []).append(
+            (v_nrc * 3.6, w, r["v_real"] * 3.6, conf, sig_rel, v_raw * 3.6)
+        )
+
+    scored: list[tuple[float, float, float]] = []
+    for _vid, items in sorted(by_trk.items()):
+        arr = np.array(items, dtype=np.float64)
+        n_v = len(arr)
+        v_real = arr[0, 2]
+        med_v = weighted_median(arr[:, 0], arr[:, 1])
+        mad_v = float(np.median(np.abs(arr[:, 0] - med_v)))
+        unc_kmh = 1.4826 * mad_v / math.sqrt(max(n_v, 1))
+        rel_unc = unc_kmh / max(med_v, 1e-3) * 100.0
+        mean_conf = float(np.mean(arr[:, 3]))
+        r_gnd = float(np.mean(arr[:, 4] < 0.05))
+        c_score = 0.45 * min(n_v / 8.0, 1.0) + 0.35 * mean_conf + 0.20 * r_gnd
+        s_score = c_score / (1.0 + rel_unc / 15.0)
+        ae = abs(med_v - v_real)
+        pe = ae / max(v_real, 1e-6) * 100.0
+        scored.append((s_score, ae, pe))
+
+    scored.sort(key=lambda t: t[0], reverse=True)
+    n_tot = len(scored)
+    rc_pts: list[dict[str, Any]] = []
+    for cov in (50, 60, 70, 75, 80, 85, 90, 95, 100):
+        k = max(1, round(n_tot * cov / 100.0))
+        sub = scored[:k]
+        aes = np.array([t[1] for t in sub], dtype=np.float64)
+        pes = np.array([t[2] for t in sub], dtype=np.float64)
+        rc_pts.append(
+            {
+                "coverage_pct": cov,
+                "n_kept": k,
+                "mae_kmh": float(np.mean(aes)),
+                "median_ae_kmh": float(np.median(aes)),
+                "rmse_kmh": float(np.sqrt(np.mean(aes * aes))),
+                "mape_pct": float(np.mean(pes)),
+            }
+        )
+    return rc_pts
+
+
+def run_brno_protocols(
+    all_rows: list[dict[str, Any]],
+    oof_dv: np.ndarray,
+    oof_w: np.ndarray,
+    fold_models: list[UniversalPhysicsNRC],
+    group_to_fold: dict[tuple[str, str], int],
+    device: torch.device,
+    epochs: int,
+    batch_size: int,
+    seed: int,
+    hidden_dim: int = 96,
+    brno_zeroprior_csv: Path | None = None,
+) -> dict[str, Any]:
+    """BrnoCompSpeed Level-5 evaluation:
+    1) Strict 4-Domain Zero-Shot Transfer (0 Brno frames in training).
+    2) 5-Fold Session-Grouped OOF breakdown by camera angle (left/center/right) & 21 sessions.
+    3) Strict OOF Selective Risk-Coverage curve.
+    4) Optional Zero-Prior (GeoCalib + MotionVP) Brno OOF evaluation using the 5 fold models.
+    """
+    brno_idx = [i for i, r in enumerate(all_rows) if r["domain"] == "brno"]
+    non_brno_rows = [r for r in all_rows if r["domain"] != "brno"]
+    if not brno_idx:
+        return {}
+
+    brno_rows = [all_rows[i] for i in brno_idx]
+    brno_dv = oof_dv[brno_idx]
+    brno_w = oof_w[brno_idx]
+    x_brno = np.array([r["x"] for r in brno_rows], dtype=np.float32)
+
+    # 1. Strict 4-Domain Zero-Shot Transfer (Rig + VS13 + ForeSpeed + UTFPR + Prior, 0 Brno)
+    print("  [Brno Zero-Shot] Training 4-Domain model (0 Brno frames)...")
+    x_nb = np.array([r["x"] for r in non_brno_rows], dtype=np.float32)
+    v_nb = np.array([r["v_real"] for r in non_brno_rows], dtype=np.float32)
+    p_nb = np.array([r["domain"] == "prior" for r in non_brno_rows], dtype=bool)
+    w_nb = compute_sample_weights(non_brno_rows)
+    m_zs = train_single_model(
+        x_nb,
+        v_nb,
+        w_nb,
+        p_nb,
+        None,
+        None,
+        None,
+        device=device,
+        epochs=epochs,
+        batch_size=batch_size,
+        seed=seed + 1500,
+        hidden_dim=hidden_dim,
+    )
+    dv_zs, w_zs = predict_torch_model(m_zs, x_brno, device)
+    zs_report = evaluate_predictions(brno_rows, dv_zs, w_zs, include_bootstrap=True).get("brno", {})
+
+    # 2. Angle breakdown (left / center / right) & per-session breakdown on 5-fold OOF
+    per_angle: dict[str, Any] = {}
+    for ang in ("center", "left", "right"):
+        a_idx = [i for i, r in enumerate(brno_rows) if r["camera_family"] == ang]
+        if a_idx:
+            per_angle[ang] = evaluate_predictions(
+                [brno_rows[i] for i in a_idx],
+                brno_dv[a_idx],
+                brno_w[a_idx],
+                include_bootstrap=True,
+            ).get("brno", {})
+
+    per_session: dict[str, Any] = {}
+    for sess in sorted({r["group_pass"] for r in brno_rows}):
+        s_idx = [i for i, r in enumerate(brno_rows) if r["group_pass"] == sess]
+        per_session[sess] = evaluate_predictions(
+            [brno_rows[i] for i in s_idx],
+            brno_dv[s_idx],
+            brno_w[s_idx],
+            include_bootstrap=False,
+        ).get("brno", {})
+
+    # 3. Selective Risk-Coverage on 5-fold OOF Brno tracks
+    rc_pts = compute_brno_risk_coverage(brno_rows, brno_dv, brno_w)
+
+    # 4. Zero-Prior (GeoCalib + MotionVP) Brno OOF evaluation using identical session folds
+    zp_report: dict[str, Any] = {}
+    zp_per_angle: dict[str, Any] = {}
+    if brno_zeroprior_csv is not None and brno_zeroprior_csv.exists():
+        print(f"  [Brno Zero-Prior OOF] Evaluating {brno_zeroprior_csv}...")
+        zp_rows, _ = load_brno_dataset(brno_zeroprior_csv)
+        if zp_rows:
+            x_zp = np.array([r["x"] for r in zp_rows], dtype=np.float32)
+            zp_dv = np.zeros(len(zp_rows), dtype=np.float32)
+            zp_w = np.ones(len(zp_rows), dtype=np.float32)
+            for fold_k, m_f in enumerate(fold_models):
+                mask_k = np.array(
+                    [group_to_fold.get(("brno", r["group_pass"]), 0) == fold_k for r in zp_rows],
+                    dtype=bool,
+                )
+                if np.any(mask_k):
+                    dvk, wk = predict_torch_model(m_f, x_zp[mask_k], device)
+                    zp_dv[mask_k] = dvk
+                    zp_w[mask_k] = wk
+            zp_report = evaluate_predictions(zp_rows, zp_dv, zp_w, include_bootstrap=True).get(
+                "brno", {}
+            )
+            for ang in ("center", "left", "right"):
+                a_idx = [i for i, r in enumerate(zp_rows) if r["camera_family"] == ang]
+                if a_idx:
+                    zp_per_angle[ang] = evaluate_predictions(
+                        [zp_rows[i] for i in a_idx],
+                        zp_dv[a_idx],
+                        zp_w[a_idx],
+                        include_bootstrap=False,
+                    ).get("brno", {})
+
+    return {
+        "zero_shot_from_4domain": zs_report,
+        "oof_per_angle": per_angle,
+        "oof_per_session": per_session,
+        "risk_coverage": rc_pts,
+        "zero_prior_geocalib_oof": zp_report,
+        "zero_prior_per_angle": zp_per_angle,
+    }
+
+
 def main() -> None:
     p = argparse.ArgumentParser(
         description="Train Leak-Free Universal Scale-Invariant NRC v2 & JRTIP Evaluation Suite"
@@ -1831,6 +2170,22 @@ def main() -> None:
     p.add_argument(
         "--utfpr-csv", type=Path, default=None, help="Optional UTFPR multi-lane all_nrc_dataset.csv"
     )
+    p.add_argument(
+        "--brno-csv", type=Path, default=None, help="Optional BrnoCompSpeed calibrated-cam NRC CSV"
+    )
+    p.add_argument(
+        "--brno-zeroprior-csv",
+        type=Path,
+        default=None,
+        help="Optional BrnoCompSpeed zero-prior (GeoCalib+MotionVP) NRC CSV for OOF evaluation",
+    )
+    p.add_argument("--hidden-dim", type=int, default=128, help="Hidden dimension (96 or 128)")
+    p.add_argument(
+        "--save-fold-models",
+        type=Path,
+        default=None,
+        help="Optional path to save the 5 OOF fold state_dicts for external tier OOF evaluation",
+    )
     p.add_argument("--out-onnx", type=Path, required=True)
     p.add_argument("--out-metrics", type=Path, required=True)
     p.add_argument("--epochs", type=int, default=120)
@@ -1839,35 +2194,44 @@ def main() -> None:
     p.add_argument(
         "--eval-suite",
         action="store_true",
-        help="Run JRTIP suite: VS13 LOVO, ForeSpeed LOCO+ZeroShot, Arena, 5-Group Ablation",
+        help=(
+            "Run JRTIP suite: VS13 LOVO, ForeSpeed LOCO+ZeroShot, UTFPR, Brno, "
+            "Arena, 5-Group Ablation"
+        ),
     )
     p.add_argument(
         "--out-micro-onnx",
         type=Path,
         default=None,
-        help="Optional output path to also export compact 17 KB Micro-ResMLP ONNX",
+        help="Optional output path to also export compact Micro-ResMLP ONNX",
     )
     args = p.parse_args()
 
     t0 = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[Universal NRC v2 — Leak-Free] Device: {device}")
+    print(
+        f"[Universal NRC v6 — 5-Domain Leak-Free] Device: {device} | hidden_dim={args.hidden_dim}"
+    )
 
     veh_rows, veh_stats = load_vehicle_dataset(args.master_csv)
     utfpr_rows: list[dict[str, Any]] = []
     utfpr_stats: dict[str, int] = {}
     if args.utfpr_csv is not None and args.utfpr_csv.exists():
         utfpr_rows, utfpr_stats = load_utfpr_dataset(args.utfpr_csv)
+    brno_rows: list[dict[str, Any]] = []
+    brno_stats: dict[str, int] = {}
+    if args.brno_csv is not None and args.brno_csv.exists():
+        brno_rows, brno_stats = load_brno_dataset(args.brno_csv)
     rig_train_rows, rig_wood_rows, rig_sat_rows, rig_stats = load_rig_datasets(args.rig_root)
     prior_rows = generate_identity_prior(n_samples=2500, seed=args.seed)
-    all_rows = veh_rows + utfpr_rows + rig_train_rows + prior_rows
+    all_rows = veh_rows + utfpr_rows + brno_rows + rig_train_rows + prior_rows
 
     counts = {
         d: sum(1 for r in all_rows if r["domain"] == d)
-        for d in ("vs13", "forespeed", "utfpr", "rig", "prior")
+        for d in ("vs13", "forespeed", "utfpr", "brno", "rig", "prior")
     }
     print(
-        f"[Universal NRC v2] Loaded leak-free rows: {counts} (total={len(all_rows)}) | "
+        f"[Universal NRC v6] Loaded leak-free rows: {counts} (total={len(all_rows)}) | "
         f"Rig Wood Holdout={len(rig_wood_rows)} | Rig Saturation Case={len(rig_sat_rows)}"
     )
 
@@ -1877,36 +2241,76 @@ def main() -> None:
     w_all = compute_sample_weights(all_rows)
     folds = assign_leak_free_group_folds(all_rows, n_folds=5)
 
-    # 1. Leak-Free 5-Fold Stratified GroupKFold OOF evaluation
+    group_to_fold: dict[tuple[str, str], int] = {}
+    for i, r in enumerate(all_rows):
+        if folds[i] >= 0:
+            group_to_fold[(r["domain"], r["group_pass"])] = int(folds[i])
+
+    # 1. Leak-Free 5-Fold Stratified GroupKFold OOF evaluation (reuse saved folds if present)
     oof_dv = np.zeros(len(all_rows), dtype=np.float32)
     oof_w = np.ones(len(all_rows), dtype=np.float32)
-    for fold in range(5):
-        val_mask = folds == fold
-        tr_mask = ~val_mask
-        print(f"  -> Fold {fold + 1}/5 (train={int(tr_mask.sum())}, val={int(val_mask.sum())})...")
-        m_fold = train_single_model(
-            x_all[tr_mask],
-            v_real_all[tr_mask],
-            w_all[tr_mask],
-            is_prior_all[tr_mask],
-            x_all[val_mask],
-            v_real_all[val_mask],
-            w_all[val_mask],
-            device=device,
-            epochs=args.epochs,
-            batch_size=args.batch_size,
-            seed=args.seed + fold,
-        )
-        dv_val, w_pred = predict_torch_model(m_fold, x_all[val_mask], device)
-        oof_dv[val_mask] = dv_val
-        oof_w[val_mask] = w_pred
+    fold_models_list: list[UniversalPhysicsNRC] = []
+    if args.save_fold_models is not None and args.save_fold_models.exists():
+        print(f"  [Cache] Reusing saved 5-fold checkpoints from {args.save_fold_models}...")
+        blob = torch.load(args.save_fold_models, map_location="cpu", weights_only=True)
+        for fold, sd in enumerate(blob["fold_models"]):
+            val_mask = folds == fold
+            m_fold = UniversalPhysicsNRC(
+                hidden_dim=int(blob.get("hidden_dim", args.hidden_dim)),
+                num_blocks=3,
+                max_log_ratio=1.65,
+            ).to(device)
+            m_fold.load_state_dict(sd)
+            dv_val, w_pred = predict_torch_model(m_fold, x_all[val_mask], device)
+            oof_dv[val_mask] = dv_val
+            oof_w[val_mask] = w_pred
+            fold_models_list.append(m_fold.cpu())
+    else:
+        for fold in range(5):
+            val_mask = folds == fold
+            tr_mask = ~val_mask
+            print(
+                f"  -> Fold {fold + 1}/5 (train={int(tr_mask.sum())}, val={int(val_mask.sum())})..."
+            )
+            m_fold = train_single_model(
+                x_all[tr_mask],
+                v_real_all[tr_mask],
+                w_all[tr_mask],
+                is_prior_all[tr_mask],
+                x_all[val_mask],
+                v_real_all[val_mask],
+                w_all[val_mask],
+                device=device,
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                seed=args.seed + fold,
+                hidden_dim=args.hidden_dim,
+            )
+            dv_val, w_pred = predict_torch_model(m_fold, x_all[val_mask], device)
+            oof_dv[val_mask] = dv_val
+            oof_w[val_mask] = w_pred
+            fold_models_list.append(m_fold.cpu())
+
+        if args.save_fold_models is not None:
+            args.save_fold_models.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {
+                    "hidden_dim": args.hidden_dim,
+                    "num_blocks": 3,
+                    "max_log_ratio": 1.65,
+                    "fold_models": [m.state_dict() for m in fold_models_list],
+                    "group_to_fold": {f"{k[0]}::{k[1]}": v for k, v in group_to_fold.items()},
+                },
+                args.save_fold_models,
+            )
+            print(f"  [Saved] 5-fold OOF checkpoints -> {args.save_fold_models}")
 
     oof_report = evaluate_predictions(all_rows, oof_dv, oof_w, include_bootstrap=True)
     print("\n=== LEAK-FREE 5-FOLD OUT-OF-FOLD VIDEO-LEVEL METRICS ===")
     print(json.dumps(oof_report, indent=2))
 
     # 2. Final production fit on 100% leak-free unique data (wood & saturation NEVER seen)
-    print("\n[Universal NRC v2] Training final production model on 100% leak-free data...")
+    print("\n[Universal NRC v6] Training final production model on 100% leak-free data...")
     final_model = train_single_model(
         x_all,
         v_real_all,
@@ -1919,6 +2323,7 @@ def main() -> None:
         epochs=args.epochs,
         batch_size=args.batch_size,
         seed=args.seed + 100,
+        hidden_dim=args.hidden_dim,
     )
     probes = run_probes(final_model)
     print("\n=== PHYSICS & ZERO-SHOT PROBES ===")
@@ -1980,8 +2385,32 @@ def main() -> None:
             suite_results["utfpr_protocols"] = run_utfpr_protocols(
                 all_rows, device, args.epochs, args.batch_size, args.seed
             )
+        if brno_rows:
+            gpu_folds = [m.to(device) for m in fold_models_list]
+            suite_results["brno_protocols"] = run_brno_protocols(
+                all_rows,
+                oof_dv,
+                oof_w,
+                gpu_folds,
+                group_to_fold,
+                device,
+                args.epochs,
+                args.batch_size,
+                args.seed,
+                hidden_dim=args.hidden_dim,
+                brno_zeroprior_csv=args.brno_zeroprior_csv,
+            )
+            for m in gpu_folds:
+                m.cpu()
         arena = run_model_arena(
-            all_rows, rig_wood_rows, folds, device, args.epochs, args.batch_size, args.seed
+            all_rows,
+            rig_wood_rows,
+            folds,
+            device,
+            args.epochs,
+            args.batch_size,
+            args.seed,
+            hidden_dim=args.hidden_dim,
         )
         arena["univ_nrc_full"] = {
             "oof_5fold": oof_report,
@@ -1994,15 +2423,21 @@ def main() -> None:
         )
 
     summary = {
-        "schema_version": 3,
+        "schema_version": 4,
         "leak_free_protocol": True,
         "label_dependent_curation_removed": True,
-        "architecture": "UniversalPhysicsNRC_LogMultiplicative_3ResBlock",
+        "architecture": f"UniversalPhysicsNRC_LogMultiplicative_3ResBlock_d{args.hidden_dim}",
+        "hidden_dim": args.hidden_dim,
         "elapsed_sec": round(time.time() - t0, 2),
         "onnx_size_kb": round(size_kb, 1),
         "micro_onnx_size_kb": micro_size_kb,
         "dataset_counts": counts,
-        "curation_stats": {"vehicles": veh_stats, "utfpr": utfpr_stats, "rig": rig_stats},
+        "curation_stats": {
+            "vehicles": veh_stats,
+            "utfpr": utfpr_stats,
+            "brno": brno_stats,
+            "rig": rig_stats,
+        },
         "oof_5fold": oof_report,
         "rig_holdout_wood_bg": wood_report,
         "rig_saturation_case_study": sat_report,

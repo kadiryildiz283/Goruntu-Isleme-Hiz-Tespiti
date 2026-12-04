@@ -430,7 +430,7 @@ mod tests {
         if !sample_path.exists() {
             return;
         }
-        let model_path = Path::new("src/yolo26s.onnx");
+        let model_path = resolve_path("yolo26s.onnx");
         if !model_path.exists() {
             return;
         }

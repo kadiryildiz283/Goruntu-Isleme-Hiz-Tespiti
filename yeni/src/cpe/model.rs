@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use tract_onnx::prelude::*;
 
-// Varsayılan Z²-duyarlı eğitilmiş CPE ONNX model dosya adı
+// Varsayılan Z²-duyarlı eğitilmiş CPE ONNX model dosya adı (Brno 3B lazer-kapı + VS13/ForeSpeed)
 #[allow(dead_code)]
-pub const DEFAULT_CPE_ONNX: &str = "cpe_v1.onnx";
+pub const DEFAULT_CPE_ONNX: &str = "cpe_v2.onnx";
 
 // Modelin çıktı sözleşmesi (sıra sabit): kutu yüksekliğine bölünmüş düzeltme ve log-belirsizlik
 pub const OUTPUT_NAMES: [&str; 4] = ["du_over_h", "dv_over_h", "log_sigma_u_over_h", "log_sigma_v_over_h"];
@@ -155,7 +155,7 @@ impl CpeEstimator {
         Ok(CpeEstimator::Learned { model, meta })
     }
 
-    // Varsayılan eğitilmiş CPE modelini (src/cpe_v1.onnx) çözer; dosya mevcutsa Some(PathBuf) döner
+    // Varsayılan eğitilmiş CPE modelini (models/active/cpe/cpe_v2.onnx) çözer; dosya mevcutsa Some(PathBuf) döner
     #[allow(dead_code)]
     pub fn default_model_path() -> Option<PathBuf> {
         let resolved = resolve_path(DEFAULT_CPE_ONNX);
@@ -275,13 +275,13 @@ mod tests {
         assert!(matches!(CpeEstimator::load(None).unwrap(), CpeEstimator::Baseline));
     }
 
-    // RTX 5090 üzerinde eğitilen Z²-duyarlı cpe_v1.onnx + cpe_v1.meta.json modelinin
+    // RTX 5090 üzerinde eğitilen Z²-duyarlı aktif cpe_v2.onnx + cpe_v2.meta.json modelinin
     // yüklenmesini ve 12 kutsal öznitelik üzerinden temas noktası kestirimini doğrular
     #[test]
-    fn test_learned_cpe_v1_onnx_inference() {
-        let path = CpeEstimator::default_model_path().expect("cpe_v1.onnx bulunamadı");
-        let est = CpeEstimator::load(Some(&path)).expect("cpe_v1.onnx yüklenemedi");
-        assert_eq!(est.label(), "LEARNED CPE_V1");
+    fn test_learned_cpe_onnx_inference() {
+        let path = CpeEstimator::default_model_path().expect("cpe_v2.onnx bulunamadı");
+        let est = CpeEstimator::load(Some(&path)).expect("cpe_v2.onnx yüklenemedi");
+        assert_eq!(est.label(), "LEARNED CPE_V2");
 
         // Mazda3_96 kare 103 (Z ≈ 40m) gerçek 12 CPE özniteliği
         let f = CpeFeatures {
